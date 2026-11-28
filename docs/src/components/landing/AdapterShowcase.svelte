@@ -15,9 +15,52 @@
   let { adapters = [] }: { adapters: AdapterItem[] } = $props()
 
   let selectedId = $state(adapters[0]?.id ?? 'resend')
-  let copied = $state(false)
+  let copyStatus = $state<'idle' | 'copied' | 'error'>('idle')
+  let copyTimer: ReturnType<typeof setTimeout> | undefined
+  let tabButtons: (HTMLButtonElement | null)[] = []
 
   let active = $derived(adapters.find((a) => a.id === selectedId) ?? adapters[0])
+
+  function clearCopyFeedback() {
+    if (copyTimer) {
+      clearTimeout(copyTimer)
+      copyTimer = undefined
+    }
+    copyStatus = 'idle'
+  }
+
+  function selectAdapter(id: string) {
+    selectedId = id
+    clearCopyFeedback()
+  }
+
+  function handleTabKeydown(event: KeyboardEvent, index: number) {
+    const count = adapters.length
+    if (count === 0) return
+
+    let nextIndex: number
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowRight':
+        nextIndex = (index + 1) % count
+        break
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        nextIndex = (index - 1 + count) % count
+        break
+      case 'Home':
+        nextIndex = 0
+        break
+      case 'End':
+        nextIndex = count - 1
+        break
+      default:
+        return
+    }
+
+    event.preventDefault()
+    tabButtons[nextIndex]?.focus()
+  }
 
   function getPlainCode(item: AdapterItem): string {
     const imports = [
@@ -42,36 +85,52 @@
     ].join('\n')
   }
 
+  function setTimedCopyStatus(targetId: string, status: 'copied' | 'error', durationMs: number) {
+    if (selectedId !== targetId) return
+    if (copyTimer) clearTimeout(copyTimer)
+    copyStatus = status
+    copyTimer = setTimeout(() => {
+      if (selectedId === targetId) {
+        copyStatus = 'idle'
+      }
+      copyTimer = undefined
+    }, durationMs)
+  }
+
   function copyCode() {
-    if (!active || !navigator.clipboard) return
+    if (!active) return
+    const targetId = active.id
+    if (!navigator.clipboard?.writeText) {
+      setTimedCopyStatus(targetId, 'error', 3500)
+      return
+    }
     navigator.clipboard
       .writeText(getPlainCode(active))
       .then(() => {
-        copied = true
-        setTimeout(() => {
-          copied = false
-        }, 1600)
+        setTimedCopyStatus(targetId, 'copied', 1600)
       })
-      .catch(() => {})
+      .catch(() => {
+        setTimedCopyStatus(targetId, 'error', 3500)
+      })
   }
 </script>
 
 <div class="showcase">
   <div class="selector-col">
     <div class="selector-list" role="tablist" aria-label="Email transport adapters">
-      {#each adapters as item (item.id)}
+      {#each adapters as item, i (item.id)}
         {@const isActive = item.id === active?.id}
         <button
+          bind:this={tabButtons[i]}
           type="button"
           role="tab"
+          tabindex={isActive ? 0 : -1}
           aria-selected={isActive}
           aria-controls="adapter-code-panel"
           id={`adapter-tab-${item.id}`}
           class={['adapter-btn', isActive && 'is-active']}
-          onclick={() => {
-            selectedId = item.id
-            copied = false
-          }}
+          onclick={() => selectAdapter(item.id)}
+          onkeydown={(e) => handleTabKeydown(e, i)}
         >
           <span class="adapter-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18">
@@ -110,11 +169,15 @@
           <span class="filename">send.tsx</span>
           <button
             type="button"
-            class={['copy-btn', copied && 'is-copied']}
+            class={[
+              'copy-btn',
+              copyStatus === 'copied' && 'is-copied',
+              copyStatus === 'error' && 'is-error',
+            ]}
             onclick={copyCode}
             aria-label="Copy example code"
           >
-            {#if copied}
+            {#if copyStatus === 'copied'}
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                 <path
                   fill="none"
@@ -126,6 +189,8 @@
                 />
               </svg>
               <span>Copied</span>
+            {:else if copyStatus === 'error'}
+              <span>Copy failed</span>
             {:else}
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                 <path
@@ -139,6 +204,12 @@
             {/if}
           </button>
         </div>
+
+        {#if copyStatus === 'error'}
+          <p class="copy-error" role="status" aria-live="polite">
+            Clipboard access was blocked. Select the code below and copy it manually.
+          </p>
+        {/if}
 
         <div class="code-body">
           <pre><code><span class="line"><span class="kw">import</span> &#123; sendEmail &#125; <span class="kw">from</span> <span class="str">'hono-email'</span></span>{#if active.extraImport}
@@ -383,6 +454,23 @@
   .copy-btn.is-copied {
     border-color: color-mix(in srgb, var(--lp-accent) 50%, var(--sl-color-hairline));
     color: var(--lp-accent);
+  }
+  .copy-btn.is-error {
+    border-color: hsl(0 72% 58% / 0.55);
+    color: hsl(0 78% 68%);
+  }
+  .copy-error {
+    margin: 0;
+    padding: 0.55rem 1.25rem;
+    border-bottom: 1px solid var(--sl-color-hairline);
+    background: hsl(0 72% 58% / 0.1);
+    color: hsl(0 78% 72%);
+    font-size: 0.78rem;
+    line-height: 1.45;
+  }
+  :global(:root[data-theme='light']) .copy-btn.is-error,
+  :global(:root[data-theme='light']) .copy-error {
+    color: hsl(0 68% 42%);
   }
 
   .code-body {
