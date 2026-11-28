@@ -1,13 +1,19 @@
 ---
-import cloudIcon from 'lucide-static/icons/cloud.svg?raw'
+import logos from '@iconify-json/logos/icons.json'
 import layersIcon from 'lucide-static/icons/layers.svg?raw'
 import mailIcon from 'lucide-static/icons/mail.svg?raw'
-import sendIcon from 'lucide-static/icons/send.svg?raw'
 import stampIcon from 'lucide-static/icons/stamp.svg?raw'
-import { siCloudflare, siMailgun, siResend } from 'simple-icons'
+import { siResend } from 'simple-icons'
 
 import AdapterShowcase, { type AdapterItem } from './AdapterShowcase.svelte'
 import Section from './Section.astro'
+
+function logoSvg(name: keyof typeof logos.icons): string {
+  const icon = logos.icons[name]
+  const width = 'width' in icon ? icon.width : logos.width
+  const height = 'height' in icon ? icon.height : logos.height
+  return `<svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">${icon.body}</svg>`
+}
 
 const adapters: AdapterItem[] = [
   {
@@ -28,7 +34,7 @@ const adapters: AdapterItem[] = [
     badge: 'Workers',
     description: 'Send via Cloudflare Workers Email Service bindings or the REST API.',
     docsHref: '/adapters/cloudflare/',
-    iconSvg: siCloudflare.svg,
+    iconSvg: logoSvg('cloudflare-icon'),
     extraImport: "import WorkersConnector from 'hono-email/cloudflare/workers'",
     importLine: "import { CloudflareEmailAdapter } from 'hono-email/cloudflare'",
     adapterLines: ['adapter: CloudflareEmailAdapter({ connector: WorkersConnector }),'],
@@ -59,7 +65,7 @@ const adapters: AdapterItem[] = [
     badge: 'SDK v3',
     description: 'Integrates with Amazon SES v2 using @aws-sdk/client-sesv2.',
     docsHref: '/adapters/aws-ses/',
-    iconSvg: cloudIcon,
+    iconSvg: logoSvg('aws-ses'),
     extraImport: "import { SESv2Client } from '@aws-sdk/client-sesv2'",
     importLine: "import { SesAdapter } from 'hono-email/aws-ses'",
     adapterLines: ["adapter: SesAdapter({ client: new SESv2Client({ region: 'us-east-1' }) }),"],
@@ -71,7 +77,7 @@ const adapters: AdapterItem[] = [
     badge: 'fetch',
     description: 'Zero-dependency SendGrid v3 Mail Send API adapter over standard fetch.',
     docsHref: '/adapters/sendgrid/',
-    iconSvg: sendIcon,
+    iconSvg: logoSvg('sendgrid-icon'),
     importLine: "import { SendGridAdapter } from 'hono-email/sendgrid'",
     adapterLines: ['adapter: SendGridAdapter({ apiKey: env.SENDGRID_API_KEY }),'],
   },
@@ -93,7 +99,7 @@ const adapters: AdapterItem[] = [
     badge: 'fetch',
     description: 'Send via Mailgun US or EU endpoints using multipart form requests.',
     docsHref: '/adapters/mailgun/',
-    iconSvg: siMailgun.svg,
+    iconSvg: logoSvg('mailgun-icon'),
     importLine: "import { MailgunAdapter } from 'hono-email/mailgun'",
     adapterLines: [
       'adapter: MailgunAdapter({',
