@@ -10,25 +10,89 @@ import Section from './Section.astro'
   title="Edit props, see it instantly."
   lead="Run the preview server to browse every template, edit props in a live form, switch between the HTML and plain-text output, check desktop and mobile, and catch email-client warnings before you send."
 >
-  <figure class="shot">
-    <Image
-      src={previewImg}
-      alt="The hono-email preview app showing an order-confirmation template with a live props form, HTML and plain-text tabs, and email-client warnings"
-    />
-  </figure>
+  <div class="shot-wrap">
+    <div class="shot-glow" aria-hidden="true"></div>
+    <figure class="shot">
+      <div class="bar" aria-hidden="true">
+        <span class="dots"><i></i><i></i><i></i></span>
+        <span class="address">localhost:3000 — hono-email preview</span>
+      </div>
+      <Image
+        src={previewImg}
+        alt="The hono-email preview app showing an order-confirmation template with a live props form, HTML and plain-text tabs, and email-client warnings"
+      />
+    </figure>
+  </div>
 </Section>
 
 <style>
+  .shot-wrap {
+    position: relative;
+    margin-top: 2.5rem;
+  }
+  .shot-glow {
+    position: absolute;
+    inset: -2rem 8% auto 8%;
+    height: 12rem;
+    z-index: -1;
+    background: radial-gradient(60% 100% at 50% 0%, var(--lp-accent-soft), transparent 75%);
+    filter: blur(24px);
+    pointer-events: none;
+  }
   .shot {
-    margin: 2.5rem 0 0;
+    margin: 0;
     border: 1px solid var(--sl-color-hairline);
     border-radius: var(--lp-radius);
+    background: var(--sl-color-bg-inline-code);
     overflow: hidden;
-    box-shadow: 0 24px 60px -34px hsl(0 0% 0% / 0.55);
+    box-shadow:
+      0 1px 0 0 hsl(0 0% 100% / 0.06) inset,
+      0 28px 70px -30px hsl(0 0% 0% / 0.65);
+  }
+  .bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 0.72rem 0.95rem;
+    border-bottom: 1px solid var(--sl-color-hairline);
+    background: var(--sl-color-bg-inline-code);
+  }
+  .dots {
+    display: inline-flex;
+    gap: 0.5rem;
+  }
+  .dots i {
+    width: 0.72rem;
+    height: 0.72rem;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 0.5px hsl(0 0% 0% / 0.2);
+  }
+  .dots i:nth-child(1) {
+    background: #ff5f57;
+  }
+  .dots i:nth-child(2) {
+    background: #febc2e;
+  }
+  .dots i:nth-child(3) {
+    background: #28c840;
+  }
+  .address {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: var(--sl-font-mono);
+    font-size: 0.75rem;
+    color: var(--sl-color-gray-3);
+    white-space: nowrap;
   }
   .shot :global(img) {
     display: block;
     width: 100%;
     height: auto;
+  }
+  @media (max-width: 36rem) {
+    .address {
+      display: none;
+    }
   }
 </style>

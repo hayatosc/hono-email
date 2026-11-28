@@ -6,10 +6,17 @@ import InstallCommand from './InstallCommand.svelte'
 <section>
   <div class="inner">
     <div class="card">
-      <h2 class="title">Send your first email in minutes.</h2>
-      <div class="cta">
-        <GetStartedButton />
-        <InstallCommand client:idle />
+      <div class="card-grid" aria-hidden="true"></div>
+      <div class="card-content">
+        <h2 class="title">Send your first email in minutes.</h2>
+        <p class="sub">
+          Start with a single component, preview it live, and deploy to any JavaScript runtime.
+        </p>
+        <div class="cta">
+          <GetStartedButton />
+          <a class="playground-btn" href="/playground/">Open Playground</a>
+          <InstallCommand client:idle />
+        </div>
       </div>
     </div>
   </div>
@@ -17,7 +24,7 @@ import InstallCommand from './InstallCommand.svelte'
 
 <style>
   section {
-    padding-block: clamp(3rem, 7vw, 5rem);
+    padding-block: clamp(3.5rem, 7.5vw, 5.5rem);
   }
   .inner {
     max-width: var(--lp-maxw);
@@ -26,24 +33,48 @@ import InstallCommand from './InstallCommand.svelte'
   }
   .card {
     position: relative;
+    overflow: hidden;
     text-align: center;
-    padding: clamp(2.5rem, 6vw, 4rem) 1.5rem;
+    padding: clamp(2.8rem, 6vw, 4.5rem) 1.5rem;
     border: 1px solid var(--sl-color-hairline);
     border-radius: 1.25rem;
     background:
-      radial-gradient(70% 120% at 50% 0%, var(--lp-accent-soft), transparent 70%),
+      radial-gradient(70% 110% at 50% 0%, var(--lp-accent-soft), transparent 70%),
       var(--sl-color-bg-inline-code);
+    box-shadow: 0 1px 0 0 hsl(0 0% 100% / 0.05) inset;
+  }
+  .card-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, var(--sl-color-hairline) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--sl-color-hairline) 1px, transparent 1px);
+    background-size: 48px 48px;
+    opacity: 0.45;
+    mask-image: radial-gradient(70% 80% at 50% 0%, #000 0%, transparent 80%);
+    pointer-events: none;
+  }
+  .card-content {
+    position: relative;
+    z-index: 1;
   }
   .title {
     margin: 0 auto;
     border: 0;
     padding: 0;
     line-height: 1.1;
-    font-size: clamp(1.6rem, 3.5vw, 2.4rem);
+    font-size: clamp(1.7rem, 3.6vw, 2.5rem);
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--sl-color-white);
     text-wrap: balance;
+  }
+  .sub {
+    margin: 0.9rem auto 0;
+    max-width: 44ch;
+    font-size: 0.98rem;
+    line-height: 1.6;
+    color: var(--sl-color-gray-3);
   }
   .cta {
     display: flex;
@@ -51,7 +82,29 @@ import InstallCommand from './InstallCommand.svelte'
     justify-content: center;
     align-items: center;
     gap: 0.75rem;
-    margin-top: 1.8rem;
+    margin-top: 2rem;
+  }
+  .playground-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.62rem 1.15rem;
+    border-radius: 0.55rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    text-decoration: none;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-white);
+    border: 1px solid var(--sl-color-hairline);
+    transition:
+      border-color 0.15s ease,
+      transform 0.15s ease;
+  }
+  .playground-btn:hover {
+    border-color: var(--sl-color-gray-3);
+  }
+  .playground-btn:active {
+    transform: translateY(1px);
   }
 
   @media (max-width: 40rem) {

@@ -5,26 +5,32 @@ const features = [
   {
     title: 'Rendered from JSX',
     body: 'Compose emails as hono/jsx components and render to a normalized, email-safe HTML string.',
+    icon: 'M8 7 3 12l5 5M16 7l5 5-5 5M14 4l-4 16',
   },
   {
     title: 'HTML and plain text',
     body: 'Every render() returns a plain-text version derived from the same tree — no second template.',
+    icon: 'M4 6h16M4 12h10M4 18h14',
   },
   {
     title: 'Safe by default',
     body: 'Strict validation flags risky tags and CSS declarations before they reach an inbox.',
+    icon: 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Zm-2.5 9.2 1.8 1.8 3.7-3.8',
   },
   {
     title: 'Styling, your way',
     body: 'Inline styles, hono/css, or Tailwind utilities — compiled and inlined at build time.',
+    icon: 'M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4.5A4.5 4.5 0 0 0 12 3Z',
   },
   {
-    title: 'Six transports',
-    body: 'Send through SMTP, Resend, SendGrid, Postmark, Mailgun, or Cloudflare Email.',
+    title: 'Seven built-in transports',
+    body: 'Send through Resend, Cloudflare Email, SMTP, AWS SES, SendGrid, Postmark, or Mailgun.',
+    icon: 'M21 4 3 11l7 2.5L12.5 21 21 4ZM10 13.5 21 4',
   },
   {
     title: 'Live preview',
     body: 'Browse templates and edit props in real time with @hono-email/preview.',
+    icon: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Zm9.5 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
   },
 ]
 ---
@@ -34,6 +40,18 @@ const features = [
     {
       features.map((f) => (
         <li class="card">
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18">
+              <path
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d={f.icon}
+              />
+            </svg>
+          </span>
           <h3 class="card-title">{f.title}</h3>
           <p class="card-body">{f.body}</p>
         </li>
@@ -57,15 +75,33 @@ const features = [
   }
   .card {
     margin: 0;
-    padding: 1.6rem 1.5rem;
+    padding: 1.7rem 1.55rem;
     background: var(--sl-color-bg);
     transition: background-color 0.18s ease;
   }
   .card:hover {
     background: var(--sl-color-bg-inline-code);
   }
+  .card-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    margin-bottom: 1rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--sl-color-bg-inline-code);
+    color: var(--lp-accent);
+    transition:
+      border-color 0.18s ease,
+      background-color 0.18s ease;
+  }
+  .card:hover .card-icon {
+    border-color: color-mix(in srgb, var(--lp-accent) 45%, var(--sl-color-hairline));
+    background: color-mix(in srgb, var(--lp-accent) 12%, var(--sl-color-bg));
+  }
   .card-title {
-    margin: 0 0 0.5rem;
+    margin: 0 0 0.45rem;
     font-size: 1.02rem;
     font-weight: 600;
     color: var(--sl-color-white);
