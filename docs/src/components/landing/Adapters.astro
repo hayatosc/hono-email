@@ -1,5 +1,6 @@
 ---
 import cloudIcon from 'lucide-static/icons/cloud.svg?raw'
+import layersIcon from 'lucide-static/icons/layers.svg?raw'
 import mailIcon from 'lucide-static/icons/mail.svg?raw'
 import sendIcon from 'lucide-static/icons/send.svg?raw'
 import stampIcon from 'lucide-static/icons/stamp.svg?raw'
@@ -100,6 +101,18 @@ const adapters: AdapterItem[] = [
       "  domain: 'mg.example.com',",
       '}),',
     ],
+  },
+  {
+    id: 'void',
+    name: 'Void Framework',
+    subpath: 'hono-email/void',
+    badge: 'void/email',
+    description: 'Send email from a Void Framework app by passing sendEmail from void/email.',
+    docsHref: '/adapters/void/',
+    iconSvg: layersIcon,
+    extraImport: "import { sendEmail as sendWithVoid } from 'void/email'",
+    importLine: "import { VoidEmailAdapter } from 'hono-email/void'",
+    adapterLines: ['adapter: VoidEmailAdapter({ sendEmail: sendWithVoid }),'],
   },
 ]
 ---

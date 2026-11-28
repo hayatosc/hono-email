@@ -148,8 +148,6 @@
       <span class="extras-label">Also included:</span>
       <a href="/adapters/testing/">Testing adapters</a>
       <span class="sep" aria-hidden="true">/</span>
-      <a href="/adapters/void/">Void</a>
-      <span class="sep" aria-hidden="true">/</span>
       <a href="/api/custom-adapters/">Custom adapter API</a>
     </div>
   </div>
