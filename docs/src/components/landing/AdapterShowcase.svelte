@@ -6,7 +6,7 @@
     badge: string
     description: string
     docsHref: string
-    iconPath: string
+    iconSvg: string
     importLine: string
     extraImport?: string
     adapterLines: string[]
@@ -133,9 +133,7 @@
           onkeydown={(e) => handleTabKeydown(e, i)}
         >
           <span class="adapter-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18">
-              <path fill="currentColor" d={item.iconPath} />
-            </svg>
+            {@html item.iconSvg}
           </span>
           <span class="adapter-meta">
             <span class="adapter-name">{item.name}</span>
@@ -314,6 +312,14 @@
       color 0.15s ease,
       background-color 0.15s ease;
   }
+  .adapter-icon :global(svg) {
+    width: 1.1rem;
+    height: 1.1rem;
+    display: block;
+  }
+  .adapter-icon :global(svg:not([fill])) {
+    fill: currentColor;
+  }
   .adapter-btn.is-active .adapter-icon {
     border-color: color-mix(in srgb, var(--lp-accent) 45%, transparent);
     background: color-mix(in srgb, var(--lp-accent) 14%, transparent);
@@ -482,18 +488,21 @@
     padding: 0;
     border: 0 !important;
     background: transparent !important;
+    white-space: normal;
   }
   .code-body code {
     display: block;
     font-family: var(--sl-font-mono);
     font-size: 0.78rem;
-    line-height: 1.75;
+    line-height: 1.7;
     color: var(--sl-color-gray-1);
+    white-space: normal;
   }
   .line {
     display: block;
     padding-inline: 1.3rem;
     white-space: pre;
+    min-height: 1.7em;
   }
   .line.is-hl {
     background: color-mix(in srgb, var(--lp-accent) 11%, transparent);

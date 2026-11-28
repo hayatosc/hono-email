@@ -1,4 +1,10 @@
 ---
+import cloudIcon from 'lucide-static/icons/cloud.svg?raw'
+import mailIcon from 'lucide-static/icons/mail.svg?raw'
+import sendIcon from 'lucide-static/icons/send.svg?raw'
+import stampIcon from 'lucide-static/icons/stamp.svg?raw'
+import { siCloudflare, siMailgun, siResend } from 'simple-icons'
+
 import AdapterShowcase, { type AdapterItem } from './AdapterShowcase.svelte'
 import Section from './Section.astro'
 
@@ -10,8 +16,7 @@ const adapters: AdapterItem[] = [
     badge: 'fetch',
     description: 'Calls the Resend REST API directly with fetch — no official SDK required.',
     docsHref: '/adapters/resend/',
-    iconPath:
-      'M4 5.5A1.5 1.5 0 0 1 5.5 4h7.25a4.75 4.75 0 0 1 2.9 8.51L19.6 18.8a.75.75 0 0 1-.63 1.2h-2.1a.75.75 0 0 1-.63-.35l-3.44-5.4H7.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5.5Zm3.5 1.5v4.5h5.25a2.25 2.25 0 0 0 0-4.5H7.5Z',
+    iconSvg: siResend.svg,
     importLine: "import { ResendAdapter } from 'hono-email/resend'",
     adapterLines: ['adapter: ResendAdapter({ apiKey: env.RESEND_API_KEY }),'],
   },
@@ -22,8 +27,7 @@ const adapters: AdapterItem[] = [
     badge: 'Workers',
     description: 'Send via Cloudflare Workers Email Service bindings or the REST API.',
     docsHref: '/adapters/cloudflare/',
-    iconPath:
-      'M6.5 18.5h11.25a3.75 3.75 0 0 0 .74-7.43 5.5 5.5 0 0 0-10.67-1.6A4.25 4.25 0 0 0 6.5 18.5Z',
+    iconSvg: siCloudflare.svg,
     extraImport: "import WorkersConnector from 'hono-email/cloudflare/workers'",
     importLine: "import { CloudflareEmailAdapter } from 'hono-email/cloudflare'",
     adapterLines: ['adapter: CloudflareEmailAdapter({ connector: WorkersConnector }),'],
@@ -35,8 +39,7 @@ const adapters: AdapterItem[] = [
     badge: 'TLS / STARTTLS',
     description: 'Pure TypeScript SMTP client with pluggable socket connectors for any runtime.',
     docsHref: '/adapters/smtp/',
-    iconPath:
-      'M3 6.75A2.75 2.75 0 0 1 5.75 4h12.5A2.75 2.75 0 0 1 21 6.75v10.5A2.75 2.75 0 0 1 18.25 20H5.75A2.75 2.75 0 0 1 3 17.25V6.75Zm2.22-.75L12 11.15 18.78 6H5.22Zm13.78 2.1-6.4 4.86a1 1 0 0 1-1.2 0L5 8.1v9.15c0 .41.34.75.75.75h12.5c.41 0 .75-.34.75-.75V8.1Z',
+    iconSvg: mailIcon,
     extraImport: "import NodeConnector from 'hono-email/smtp/node'",
     importLine: "import { SmtpTransport } from 'hono-email/smtp'",
     adapterLines: [
@@ -55,8 +58,7 @@ const adapters: AdapterItem[] = [
     badge: 'SDK v3',
     description: 'Integrates with Amazon SES v2 using @aws-sdk/client-sesv2.',
     docsHref: '/adapters/aws-ses/',
-    iconPath:
-      'M12 2.5 3.5 7v10L12 21.5 20.5 17V7L12 2.5Zm0 2.26 6.22 3.3L12 11.35 5.78 8.06 12 4.76ZM5.5 10.17l5.5 2.92v6.07l-5.5-2.92v-6.07Zm13 6.07-5.5 2.92v-6.07l5.5-2.92v6.07Z',
+    iconSvg: cloudIcon,
     extraImport: "import { SESv2Client } from '@aws-sdk/client-sesv2'",
     importLine: "import { SesAdapter } from 'hono-email/aws-ses'",
     adapterLines: ["adapter: SesAdapter({ client: new SESv2Client({ region: 'us-east-1' }) }),"],
@@ -68,8 +70,7 @@ const adapters: AdapterItem[] = [
     badge: 'fetch',
     description: 'Zero-dependency SendGrid v3 Mail Send API adapter over standard fetch.',
     docsHref: '/adapters/sendgrid/',
-    iconPath:
-      'M4 13.5h5.5V19H4v-5.5Zm5.5-5.5H15v5.5H9.5V8ZM15 3h5.5v5.5H15V3Zm-5.5 10.5H15V19H9.5v-5.5ZM4 8h5.5v5.5H4V8Z',
+    iconSvg: sendIcon,
     importLine: "import { SendGridAdapter } from 'hono-email/sendgrid'",
     adapterLines: ['adapter: SendGridAdapter({ apiKey: env.SENDGRID_API_KEY }),'],
   },
@@ -80,8 +81,7 @@ const adapters: AdapterItem[] = [
     badge: 'fetch',
     description: 'Fast transactional delivery through the Postmark Email API.',
     docsHref: '/adapters/postmark/',
-    iconPath:
-      'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm3.5 3.5v2h9v-2h-9Zm0 4v2h9v-2h-9Zm0 4v2h5.5v-2H7.5Z',
+    iconSvg: stampIcon,
     importLine: "import { PostmarkAdapter } from 'hono-email/postmark'",
     adapterLines: ['adapter: PostmarkAdapter({ serverToken: env.POSTMARK_SERVER_TOKEN }),'],
   },
@@ -92,8 +92,7 @@ const adapters: AdapterItem[] = [
     badge: 'fetch',
     description: 'Send via Mailgun US or EU endpoints using multipart form requests.',
     docsHref: '/adapters/mailgun/',
-    iconPath:
-      'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 3a6 6 0 1 1 0 12 6 6 0 0 1 0-12Zm0 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+    iconSvg: siMailgun.svg,
     importLine: "import { MailgunAdapter } from 'hono-email/mailgun'",
     adapterLines: [
       'adapter: MailgunAdapter({',
