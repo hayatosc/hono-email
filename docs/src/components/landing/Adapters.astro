@@ -1,37 +1,132 @@
 ---
+import logos from '@iconify-json/logos/icons.json'
+import layersIcon from 'lucide-static/icons/layers.svg?raw'
+import mailIcon from 'lucide-static/icons/mail.svg?raw'
+import stampIcon from 'lucide-static/icons/stamp.svg?raw'
+import { siResend } from 'simple-icons'
+
+import AdapterShowcase, { type AdapterItem } from './AdapterShowcase.svelte'
 import Section from './Section.astro'
 
-const adapters = ['SMTP', 'Resend', 'SendGrid', 'Postmark', 'Mailgun', 'Cloudflare Email']
+function logoSvg(name: keyof typeof logos.icons): string {
+  const icon = logos.icons[name]
+  const width = 'width' in icon ? icon.width : logos.width
+  const height = 'height' in icon ? icon.height : logos.height
+  return `<svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">${icon.body}</svg>`
+}
+
+const adapters: AdapterItem[] = [
+  {
+    id: 'resend',
+    name: 'Resend',
+    subpath: 'hono-email/resend',
+    badge: 'fetch',
+    description: 'Calls the Resend REST API directly with fetch — no official SDK required.',
+    docsHref: '/adapters/resend/',
+    iconSvg: siResend.svg,
+    importLine: "import { ResendAdapter } from 'hono-email/resend'",
+    adapterLines: ['adapter: ResendAdapter({ apiKey: env.RESEND_API_KEY }),'],
+  },
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare Email',
+    subpath: 'hono-email/cloudflare',
+    badge: 'Workers',
+    description: 'Send via Cloudflare Workers Email Service bindings or the REST API.',
+    docsHref: '/adapters/cloudflare/',
+    iconSvg: logoSvg('cloudflare-icon'),
+    extraImport: "import WorkersConnector from 'hono-email/cloudflare/workers'",
+    importLine: "import { CloudflareEmailAdapter } from 'hono-email/cloudflare'",
+    adapterLines: ['adapter: CloudflareEmailAdapter({ connector: WorkersConnector }),'],
+  },
+  {
+    id: 'smtp',
+    name: 'SMTP',
+    subpath: 'hono-email/smtp',
+    badge: 'TLS / STARTTLS',
+    description: 'Pure TypeScript SMTP client with pluggable socket connectors for any runtime.',
+    docsHref: '/adapters/smtp/',
+    iconSvg: mailIcon,
+    extraImport: "import NodeConnector from 'hono-email/smtp/node'",
+    importLine: "import { SmtpTransport } from 'hono-email/smtp'",
+    adapterLines: [
+      'adapter: new SmtpTransport({',
+      '  connector: NodeConnector,',
+      "  hostname: 'smtp.example.com',",
+      '  port: 587,',
+      '  auth: { username: env.SMTP_USER, password: env.SMTP_PASS },',
+      '}),',
+    ],
+  },
+  {
+    id: 'aws-ses',
+    name: 'AWS SES',
+    subpath: 'hono-email/aws-ses',
+    badge: 'SDK v3',
+    description: 'Integrates with Amazon SES v2 using @aws-sdk/client-sesv2.',
+    docsHref: '/adapters/aws-ses/',
+    iconSvg: logoSvg('aws-ses'),
+    extraImport: "import { SESv2Client } from '@aws-sdk/client-sesv2'",
+    importLine: "import { SesAdapter } from 'hono-email/aws-ses'",
+    adapterLines: ["adapter: SesAdapter({ client: new SESv2Client({ region: 'us-east-1' }) }),"],
+  },
+  {
+    id: 'sendgrid',
+    name: 'SendGrid',
+    subpath: 'hono-email/sendgrid',
+    badge: 'fetch',
+    description: 'Zero-dependency SendGrid v3 Mail Send API adapter over standard fetch.',
+    docsHref: '/adapters/sendgrid/',
+    iconSvg: logoSvg('sendgrid-icon'),
+    importLine: "import { SendGridAdapter } from 'hono-email/sendgrid'",
+    adapterLines: ['adapter: SendGridAdapter({ apiKey: env.SENDGRID_API_KEY }),'],
+  },
+  {
+    id: 'postmark',
+    name: 'Postmark',
+    subpath: 'hono-email/postmark',
+    badge: 'fetch',
+    description: 'Fast transactional delivery through the Postmark Email API.',
+    docsHref: '/adapters/postmark/',
+    iconSvg: stampIcon,
+    importLine: "import { PostmarkAdapter } from 'hono-email/postmark'",
+    adapterLines: ['adapter: PostmarkAdapter({ serverToken: env.POSTMARK_SERVER_TOKEN }),'],
+  },
+  {
+    id: 'mailgun',
+    name: 'Mailgun',
+    subpath: 'hono-email/mailgun',
+    badge: 'fetch',
+    description: 'Send via Mailgun US or EU endpoints using multipart form requests.',
+    docsHref: '/adapters/mailgun/',
+    iconSvg: logoSvg('mailgun-icon'),
+    importLine: "import { MailgunAdapter } from 'hono-email/mailgun'",
+    adapterLines: [
+      'adapter: MailgunAdapter({',
+      '  apiKey: env.MAILGUN_API_KEY,',
+      "  domain: 'mg.example.com',",
+      '}),',
+    ],
+  },
+  {
+    id: 'void',
+    name: 'Void Framework',
+    subpath: 'hono-email/void',
+    badge: 'void/email',
+    description: 'Send email from a Void Framework app by passing sendEmail from void/email.',
+    docsHref: '/adapters/void/',
+    iconSvg: layersIcon,
+    extraImport: "import { sendEmail as sendWithVoid } from 'void/email'",
+    importLine: "import { VoidEmailAdapter } from 'hono-email/void'",
+    adapterLines: ['adapter: VoidEmailAdapter({ sendEmail: sendWithVoid }),'],
+  },
+]
 ---
 
-<Section kicker="Transports" title="Send through the provider you already use.">
-  <ul class="adapters">
-    {adapters.map((a) => <li class="adapter">{a}</li>)}
-  </ul>
+<Section
+  kicker="Transports"
+  title="Send through the provider you already use."
+  lead="Keep your templates identical across environments. Swap a single adapter line to switch providers, or plug in in-memory transports for tests."
+>
+  <AdapterShowcase client:idle {adapters} />
 </Section>
-
-<style>
-  .adapters {
-    list-style: none;
-    margin: 2rem 0 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.7rem;
-  }
-  .adapter {
-    padding: 0.5rem 1rem;
-    border: 1px solid var(--sl-color-hairline);
-    border-radius: 2rem;
-    font-family: var(--sl-font-mono);
-    font-size: 0.85rem;
-    color: var(--sl-color-gray-2);
-    transition:
-      border-color 0.15s ease,
-      color 0.15s ease;
-  }
-  .adapter:hover {
-    border-color: var(--lp-accent);
-    color: var(--sl-color-white);
-  }
-</style>

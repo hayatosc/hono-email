@@ -1,30 +1,43 @@
 ---
+import codeXmlIcon from 'lucide-static/icons/code-xml.svg?raw'
+import eyeIcon from 'lucide-static/icons/eye.svg?raw'
+import fileTextIcon from 'lucide-static/icons/file-text.svg?raw'
+import paletteIcon from 'lucide-static/icons/palette.svg?raw'
+import sendIcon from 'lucide-static/icons/send.svg?raw'
+import shieldCheckIcon from 'lucide-static/icons/shield-check.svg?raw'
+
 import Section from './Section.astro'
 
 const features = [
   {
     title: 'Rendered from JSX',
     body: 'Compose emails as hono/jsx components and render to a normalized, email-safe HTML string.',
+    iconSvg: codeXmlIcon,
   },
   {
     title: 'HTML and plain text',
     body: 'Every render() returns a plain-text version derived from the same tree — no second template.',
+    iconSvg: fileTextIcon,
   },
   {
     title: 'Safe by default',
     body: 'Strict validation flags risky tags and CSS declarations before they reach an inbox.',
+    iconSvg: shieldCheckIcon,
   },
   {
     title: 'Styling, your way',
     body: 'Inline styles, hono/css, or Tailwind utilities — compiled and inlined at build time.',
+    iconSvg: paletteIcon,
   },
   {
-    title: 'Six transports',
-    body: 'Send through SMTP, Resend, SendGrid, Postmark, Mailgun, or Cloudflare Email.',
+    title: 'Eight built-in transports',
+    body: 'Send through Resend, Cloudflare Email, SMTP, AWS SES, SendGrid, Postmark, Mailgun, or Void Framework.',
+    iconSvg: sendIcon,
   },
   {
     title: 'Live preview',
     body: 'Browse templates and edit props in real time with @hono-email/preview.',
+    iconSvg: eyeIcon,
   },
 ]
 ---
@@ -34,6 +47,7 @@ const features = [
     {
       features.map((f) => (
         <li class="card">
+          <span class="card-icon" aria-hidden="true" set:html={f.iconSvg} />
           <h3 class="card-title">{f.title}</h3>
           <p class="card-body">{f.body}</p>
         </li>
@@ -57,15 +71,38 @@ const features = [
   }
   .card {
     margin: 0;
-    padding: 1.6rem 1.5rem;
+    padding: 1.7rem 1.55rem;
     background: var(--sl-color-bg);
     transition: background-color 0.18s ease;
   }
   .card:hover {
     background: var(--sl-color-bg-inline-code);
   }
+  .card-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    margin-bottom: 1rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--sl-color-bg-inline-code);
+    color: var(--lp-accent);
+    transition:
+      border-color 0.18s ease,
+      background-color 0.18s ease;
+  }
+  .card-icon :global(svg) {
+    width: 1.1rem;
+    height: 1.1rem;
+    display: block;
+  }
+  .card:hover .card-icon {
+    border-color: color-mix(in srgb, var(--lp-accent) 45%, var(--sl-color-hairline));
+    background: color-mix(in srgb, var(--lp-accent) 12%, var(--sl-color-bg));
+  }
   .card-title {
-    margin: 0 0 0.5rem;
+    margin: 0 0 0.45rem;
     font-size: 1.02rem;
     font-weight: 600;
     color: var(--sl-color-white);
