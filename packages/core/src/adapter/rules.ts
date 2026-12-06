@@ -1,3 +1,4 @@
+import { mergeEmailHeaders } from '../email'
 import type {
   EmailAdapter,
   EmailAddress,
@@ -225,10 +226,9 @@ export function withDeliveryRules(
             subject = `${rules.intercept.subjectPrefix}${message.subject}`
           }
 
-          headers = {
-            ...headers,
+          headers = mergeEmailHeaders(headers, {
             'X-Original-To': originalRecipients.join(', '),
-          }
+          })
 
           if (envelope !== undefined) {
             envelope = {
