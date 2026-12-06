@@ -60,6 +60,54 @@ export const base64ToBytes = (value: string, invalidDataErrorMessage: string): U
 
 export const normalizeLineEndings = (value: string): string => value.replace(/\r\n|\r|\n/g, CRLF)
 
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+
+/**
+ * Ensures an HTTP adapter's `apiBaseUrl` uses HTTPS (allowing plain HTTP only for loopback hosts).
+ */
+export const validateApiBaseUrl = (url: string, adapterName: string): void => {
+  const parsed = new URL(url)
+  if (parsed.protocol === 'https:') {
+    return
+  }
+  if (parsed.protocol === 'http:' && LOOPBACK_HOSTNAMES.has(parsed.hostname)) {
+    return
+  }
+  throw new Error(
+    `${adapterName} adapter requires HTTPS. API tokens must not be sent over plaintext.`,
+  )
+}
+
+export const resolveAdapterFetch = <TInit extends RequestInit>(
+  fetchImplementation: ((input: string, init: TInit) => Promise<Response>) | undefined,
+  adapterName: string,
+): ((input: string, init: TInit) => Promise<Response>) => {
+  const resolvedFetch = fetchImplementation ?? globalThis.fetch
+  if (resolvedFetch === undefined) {
+    throw new Error(`${adapterName} requires a fetch implementation.`)
+  }
+  return resolvedFetch
+}
+
+export const readResponseBody = async (response: Response): Promise<string> => {
+  try {
+    return await response.text()
+  } catch {
+    return ''
+  }
+}
+
+export const parseJsonBody = (body: string): unknown => {
+  if (body === '') {
+    return undefined
+  }
+  try {
+    return JSON.parse(body) as unknown
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Parses HTTP Retry-After header into a delay in milliseconds.
  * Supports both delay-seconds and HTTP-date formats.
@@ -70,9 +118,14 @@ export const parseRetryAfterMs = (retryAfter: string | null | undefined): number
   }
 
   const trimmed = retryAfter.trim()
-  const seconds = Number.parseInt(trimmed, 10)
-  if (!Number.isNaN(seconds) && String(seconds) === trimmed && seconds >= 0) {
-    return seconds * 1000
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed)
+    return Number.isSafeInteger(seconds) ? seconds * 1000 : undefined
+  }
+
+  // Reject signed or decimal numbers before Date.parse, which parses strings like "-5" as dates.
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) {
+    return undefined
   }
 
   const dateMs = Date.parse(trimmed)
@@ -285,17 +338,9 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
           jitter,
         })
 
-        const retryAfter = response.headers.get('retry-after')
-        if (retryAfter) {
-          const seconds = parseInt(retryAfter, 10)
-          if (!isNaN(seconds)) {
-            delay = seconds * 1000
-          } else {
-            const dateMs = Date.parse(retryAfter)
-            if (!isNaN(dateMs)) {
-              delay = Math.max(0, dateMs - Date.now())
-            }
-          }
+        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
+        if (retryAfterMs !== undefined) {
+          delay = retryAfterMs
         }
 
         await sleepWithSignal(delay, init.signal)

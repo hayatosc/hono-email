@@ -1,5 +1,10 @@
 import type { EmailSendOptions } from '../index'
-import { fetchWithTimeoutAndRetry, parseRetryAfterMs } from '../utils'
+import {
+  fetchWithTimeoutAndRetry,
+  parseRetryAfterMs,
+  resolveAdapterFetch,
+  validateApiBaseUrl,
+} from '../utils'
 import type {
   CloudflareEmailConnector,
   CloudflareEmailConnectorRequest,
@@ -22,19 +27,6 @@ export type {
 } from './types'
 
 const DEFAULT_API_BASE_URL = 'https://api.cloudflare.com/client/v4'
-
-const validateApiBaseUrl = (url: string): void => {
-  if (!url.startsWith('http://')) {
-    return
-  }
-  const { hostname } = new URL(url)
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return
-  }
-  throw new Error(
-    'Cloudflare REST adapter requires HTTPS. API tokens must not be sent over plaintext.',
-  )
-}
 
 export type CloudflareApiMessage = {
   code?: number
@@ -107,9 +99,6 @@ const readJsonResponse = async (response: Response): Promise<unknown> => {
 const buildResponseText = (result: CloudflareRestResult): string =>
   `Cloudflare Email Service delivered ${result.delivered.length}, queued ${result.queued.length}, bounced ${result.permanent_bounces.length}.`
 
-const createMissingFetchError = (): Error =>
-  new Error('Cloudflare REST connector requires a fetch implementation.')
-
 /**
  * Creates a Cloudflare Email REST API connector.
  *
@@ -127,10 +116,7 @@ const createMissingFetchError = (): Error =>
 export const RESTConnector = (
   options: CloudflareEmailRestConnectorOptions,
 ): CloudflareEmailConnector => {
-  const fetchImplementation = options.fetch ?? globalThis.fetch
-  if (fetchImplementation === undefined) {
-    throw createMissingFetchError()
-  }
+  const fetchImplementation = resolveAdapterFetch(options.fetch, 'Cloudflare REST connector')
 
   return {
     kind: 'rest' as const,
@@ -139,7 +125,7 @@ export const RESTConnector = (
       sendOptions?: EmailSendOptions,
     ): Promise<CloudflareEmailConnectorResult> {
       const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-      validateApiBaseUrl(apiBaseUrl)
+      validateApiBaseUrl(apiBaseUrl, 'Cloudflare REST')
       const retry =
         sendOptions?.retry !== undefined
           ? sendOptions.retry

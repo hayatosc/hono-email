@@ -286,6 +286,9 @@ describe('parseRetryAfterMs', () => {
 
   test('returns undefined for invalid format', () => {
     expect(parseRetryAfterMs('not-a-number-or-date')).toBeUndefined()
+    expect(parseRetryAfterMs('-5')).toBeUndefined()
+    expect(parseRetryAfterMs('1.5')).toBeUndefined()
+    expect(parseRetryAfterMs('0abc')).toBeUndefined()
   })
 })
 
@@ -608,5 +611,41 @@ describe('fetchWithTimeoutAndRetry signal and retry options', () => {
 
     expect(response.status).toBe(200)
     expect(attempts).toBe(2)
+  })
+
+  test('ignores malformed or negative Retry-After values and falls back to backoff', async () => {
+    for (const malformedHeader of ['-5', '0abc']) {
+      let attempts = 0
+      const start = Date.now()
+      const fetchFn = async () => {
+        attempts++
+        if (attempts === 1) {
+          return new Response('too many requests', {
+            status: 429,
+            headers: { 'retry-after': malformedHeader },
+          })
+        }
+        return new Response('ok', { status: 200 })
+      }
+
+      const response = await fetchWithTimeoutAndRetry(
+        fetchFn,
+        'https://example.com',
+        {},
+        {
+          retry: {
+            maxAttempts: 2,
+            initialInterval: 40,
+            maxInterval: 40,
+            jitter: 'none',
+          },
+        },
+      )
+
+      const elapsed = Date.now() - start
+      expect(response.status).toBe(200)
+      expect(attempts).toBe(2)
+      expect(elapsed, `malformed Retry-After "${malformedHeader}"`).toBeGreaterThanOrEqual(30)
+    }
   })
 })
