@@ -20,7 +20,11 @@ import {
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
   isPermanentHttpStatus,
+  parseJsonBody,
   parseRetryAfterMs,
+  readResponseBody,
+  resolveAdapterFetch,
+  validateApiBaseUrl,
 } from '../utils'
 import type { RequestRetryOptions } from '../utils'
 
@@ -111,48 +115,6 @@ export type PostmarkErrorResponse = {
 
 const DEFAULT_API_BASE_URL = 'https://api.postmarkapp.com'
 const DEFAULT_USER_AGENT = 'hono-email'
-
-const validateApiBaseUrl = (url: string): void => {
-  if (!url.startsWith('http://')) {
-    return
-  }
-  const { hostname } = new URL(url)
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return
-  }
-  throw new EmailValidationError(
-    'Postmark adapter requires HTTPS. API tokens must not be sent over plaintext.',
-  )
-}
-
-const getFetch = (fetchImplementation: PostmarkFetch | undefined): PostmarkFetch => {
-  const resolvedFetch = fetchImplementation ?? globalThis.fetch
-  if (resolvedFetch === undefined) {
-    throw new EmailValidationError('PostmarkAdapter requires a fetch implementation.')
-  }
-
-  return resolvedFetch
-}
-
-const readResponseBody = async (response: Response): Promise<string> => {
-  try {
-    return await response.text()
-  } catch {
-    return ''
-  }
-}
-
-const parseJson = (body: string): unknown => {
-  if (body === '') {
-    return undefined
-  }
-
-  try {
-    return JSON.parse(body) as unknown
-  } catch {
-    return undefined
-  }
-}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
@@ -288,9 +250,9 @@ export const PostmarkAdapter = (options: PostmarkAdapterOptions): EmailAdapter =
     }
 
     try {
-      const fetchImplementation = getFetch(options.fetch)
+      const fetchImplementation = resolveAdapterFetch(options.fetch, 'PostmarkAdapter')
       const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-      validateApiBaseUrl(apiBaseUrl)
+      validateApiBaseUrl(apiBaseUrl, 'Postmark')
       const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
       const signal = sendOptions?.signal
       const response = await fetchWithTimeoutAndRetry(
@@ -313,7 +275,7 @@ export const PostmarkAdapter = (options: PostmarkAdapterOptions): EmailAdapter =
         },
       )
       const body = await readResponseBody(response)
-      const data = parseJson(body)
+      const data = parseJsonBody(body)
 
       if (!response.ok || !isPostmarkSuccessResponse(data)) {
         const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))

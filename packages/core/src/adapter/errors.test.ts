@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto'
 
 import { SesAdapter } from './aws-ses'
 import { CloudflareEmailAdapter } from './cloudflare'
+import { RESTConnector } from './cloudflare/rest'
 import type { EmailAdapter, EmailMessage } from './index'
 import { MailgunAdapter } from './mailgun'
 import { PostmarkAdapter } from './postmark'
@@ -335,4 +336,129 @@ describe('built-in adapter error contract', () => {
       retryAfterMs: 5000,
     })
   })
+})
+
+describe('HTTP adapter apiBaseUrl HTTPS contract', () => {
+  const createHttpAdapters = (
+    apiBaseUrl: string,
+    fetch: (input: string, init: RequestInit) => Promise<Response>,
+  ): Array<[string, EmailAdapter]> => [
+    [
+      'Resend',
+      ResendAdapter({
+        apiKey: 'test',
+        apiBaseUrl,
+        retry: false,
+        fetch,
+      }),
+    ],
+    [
+      'SendGrid',
+      SendGridAdapter({
+        apiKey: 'test',
+        apiBaseUrl,
+        retry: false,
+        fetch,
+      }),
+    ],
+    [
+      'Postmark',
+      PostmarkAdapter({
+        serverToken: 'test',
+        apiBaseUrl,
+        retry: false,
+        fetch,
+      }),
+    ],
+    [
+      'Mailgun',
+      MailgunAdapter({
+        apiKey: 'test',
+        domain: 'example.com',
+        apiBaseUrl,
+        retry: false,
+        fetch,
+      }),
+    ],
+    [
+      'Cloudflare REST',
+      CloudflareEmailAdapter({
+        connector: RESTConnector({
+          accountId: 'acc-1',
+          apiToken: 'tok-1',
+          apiBaseUrl,
+          retry: false,
+          fetch,
+        }),
+      }),
+    ],
+  ]
+
+  const disallowedUrls = [
+    'http://api.example.com',
+    'HTTP://api.example.com',
+    'ftp://api.example.com',
+    'file:///etc/passwd',
+    'not-a-valid-url',
+  ]
+
+  for (const url of disallowedUrls) {
+    test(`rejects disallowed apiBaseUrl "${url}" across all HTTP adapters before calling fetch`, async () => {
+      let fetchCalled = false
+      const fetch = async () => {
+        fetchCalled = true
+        return new Response('{}', { status: 200 })
+      }
+
+      for (const [name, adapter] of createHttpAdapters(url, fetch)) {
+        const receipt = await adapter.send(message)
+        expect(receipt, `${name} with ${url}`).toMatchObject({
+          successful: false,
+          category: 'validation',
+          permanent: true,
+        })
+        if (!receipt.successful) {
+          expect(receipt.errorMessages[0], `${name} with ${url}`).toContain(`${name} adapter`)
+        }
+      }
+      expect(fetchCalled).toBe(false)
+    })
+  }
+
+  for (const url of [
+    'http://localhost:8080',
+    'http://127.0.0.1:8080',
+    'http://[::1]:8080',
+    'https://api.example.com',
+  ]) {
+    test(`allows "${url}" across all HTTP adapters`, async () => {
+      const seenUrls: string[] = []
+      const fetch = async (input: string) => {
+        seenUrls.push(input)
+        return new Response(
+          JSON.stringify({
+            id: '<msg-1@example.com>',
+            message: 'Queued. Thank you.',
+            ErrorCode: 0,
+            MessageID: 'msg-1',
+            success: true,
+            result: {
+              delivered: ['recipient@example.com'],
+              permanent_bounces: [],
+              queued: [],
+            },
+            errors: [],
+            messages: [],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
+
+      for (const [name, adapter] of createHttpAdapters(url, fetch)) {
+        const receipt = await adapter.send(message)
+        expect(receipt.successful, `${name} with ${url}`).toBe(true)
+      }
+      expect(seenUrls).toHaveLength(5)
+    })
+  }
 })

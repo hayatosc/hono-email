@@ -6,18 +6,20 @@ import {
   getProviderRecipientError,
 } from '../provider'
 import {
-  EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
   isPermanentHttpStatus,
+  parseJsonBody,
   parseRetryAfterMs,
+  readResponseBody,
+  resolveAdapterFetch,
+  validateApiBaseUrl,
 } from '../utils'
 import type {
   ResendAdapterOptions,
   ResendAttachment,
   ResendErrorResponse,
-  ResendFetch,
   ResendPayload,
   ResendSuccessResponse,
 } from './types'
@@ -61,48 +63,6 @@ const hasNonLatin1 = (value: string): boolean => {
     }
   }
   return false
-}
-
-const validateApiBaseUrl = (url: string): void => {
-  if (!url.startsWith('http://')) {
-    return
-  }
-  const { hostname } = new URL(url)
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return
-  }
-  throw new EmailValidationError(
-    'Resend adapter requires HTTPS. API tokens must not be sent over plaintext.',
-  )
-}
-
-const getFetch = (fetchImplementation: ResendFetch | undefined): ResendFetch => {
-  const resolvedFetch = fetchImplementation ?? globalThis.fetch
-  if (resolvedFetch === undefined) {
-    throw new EmailValidationError('ResendAdapter requires a fetch implementation.')
-  }
-
-  return resolvedFetch
-}
-
-const readResponseBody = async (response: Response): Promise<string> => {
-  try {
-    return await response.text()
-  } catch {
-    return ''
-  }
-}
-
-const parseJson = (body: string): unknown => {
-  if (body === '') {
-    return undefined
-  }
-
-  try {
-    return JSON.parse(body) as unknown
-  } catch {
-    return undefined
-  }
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -229,9 +189,9 @@ export const ResendAdapter = (options: ResendAdapterOptions): EmailAdapter => ({
     }
 
     try {
-      const fetchImplementation = getFetch(options.fetch)
+      const fetchImplementation = resolveAdapterFetch(options.fetch, 'ResendAdapter')
       const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-      validateApiBaseUrl(apiBaseUrl)
+      validateApiBaseUrl(apiBaseUrl, 'Resend')
       const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
       const signal = sendOptions?.signal
       const response = await fetchWithTimeoutAndRetry(
@@ -256,7 +216,7 @@ export const ResendAdapter = (options: ResendAdapterOptions): EmailAdapter => ({
         },
       )
       const body = await readResponseBody(response)
-      const data = parseJson(body)
+      const data = parseJsonBody(body)
 
       if (!response.ok || !isResendSuccessResponse(data)) {
         const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
