@@ -5,7 +5,7 @@ import {
   resolveEmailAttachmentsSync,
 } from './attachment'
 import type { EmailAddress, EmailAttachmentLimits, EmailHeaders, EmailMessage } from './index'
-import { CRLF, bytesToBase64, normalizeLineEndings } from './utils'
+import { CRLF, EmailValidationError, bytesToBase64, normalizeLineEndings } from './utils'
 
 const BASE64_CHUNK_SIZE = 76
 const MAX_HEADER_LINE_OCTETS = 998
@@ -60,10 +60,10 @@ function hasControlCharacter(value: string): boolean {
 
 const ensureSafeHeaderValue = (value: string, fieldName: string): string => {
   if (hasUnsafeHeaderValue(value)) {
-    throw new Error(`${fieldName} must not contain line breaks.`)
+    throw new EmailValidationError(`${fieldName} must not contain line breaks.`)
   }
   if (hasControlCharacter(value)) {
-    throw new Error(`${fieldName} must not contain control characters.`)
+    throw new EmailValidationError(`${fieldName} must not contain control characters.`)
   }
 
   return value
@@ -181,14 +181,16 @@ export const parseSingleEmailAddress = (
 ): { address: string; name?: string } => {
   if (typeof input !== 'string') {
     if (typeof input !== 'object' || input === null || typeof input.address !== 'string') {
-      throw new Error(`Invalid email address: ${JSON.stringify(input)}`)
+      throw new EmailValidationError(`Invalid email address: ${JSON.stringify(input)}`)
     }
     const safeAddress = ensureSafeHeaderValue(input.address.trim(), 'email address')
     if (safeAddress.includes(',')) {
-      throw new Error(`Email address must contain a single address, got comma in: ${safeAddress}`)
+      throw new EmailValidationError(
+        `Email address must contain a single address, got comma in: ${safeAddress}`,
+      )
     }
     if (!EMAIL_ADDRESS_PATTERN.test(safeAddress)) {
-      throw new Error(`Invalid email address: ${safeAddress}`)
+      throw new EmailValidationError(`Invalid email address: ${safeAddress}`)
     }
     return {
       address: safeAddress,
@@ -201,7 +203,7 @@ export const parseSingleEmailAddress = (
   const trimmed = ensureSafeHeaderValue(input.trim(), 'email address')
   if (EMAIL_ADDRESS_PATTERN.test(trimmed)) {
     if (trimmed.includes(',')) {
-      throw new Error(`Email address string must hold a single address: ${trimmed}`)
+      throw new EmailValidationError(`Email address string must hold a single address: ${trimmed}`)
     }
     return { address: trimmed }
   }
@@ -257,7 +259,7 @@ export const parseSingleEmailAddress = (
     }
   }
 
-  throw new Error(`Invalid email address: ${trimmed}`)
+  throw new EmailValidationError(`Invalid email address: ${trimmed}`)
 }
 
 export const addressToPath = (address: EmailAddress): string => {
@@ -310,7 +312,7 @@ export const assertValidEmailAddress = (address: EmailAddress): void => {
 const formatAddressList = (addresses: EmailAddress | EmailAddress[], fieldName: string): string => {
   const addressList = toAddressList(addresses)
   if (addressList.length === 0) {
-    throw new Error(`${fieldName} must include at least one address.`)
+    throw new EmailValidationError(`${fieldName} must include at least one address.`)
   }
 
   return addressList.map(formatEmailAddress).join(', ')
@@ -446,7 +448,7 @@ const appendFoldedHeaderSegment = (
     }
 
     if (!lineContainsEncodedWord) {
-      throw new Error(
+      throw new EmailValidationError(
         `Header ${fieldName} cannot be folded below ${MAX_HEADER_LINE_OCTETS} octets.`,
       )
     }
@@ -462,7 +464,7 @@ const appendFoldedHeaderSegment = (
       continue
     }
 
-    throw new Error(
+    throw new EmailValidationError(
       `Header ${fieldName} cannot be folded below ${MAX_ENCODED_WORD_LINE_OCTETS} octets.`,
     )
   }
@@ -479,11 +481,11 @@ export const validateEmailHeaders = (headers: EmailHeaders | undefined): void =>
 
   for (const [name, value] of Object.entries(headers)) {
     if (!HEADER_NAME_PATTERN.test(name)) {
-      throw new Error(`Invalid email header name: ${name}`)
+      throw new EmailValidationError(`Invalid email header name: ${name}`)
     }
 
     if (PROTECTED_CUSTOM_HEADERS.has(name.toLowerCase())) {
-      throw new Error(
+      throw new EmailValidationError(
         `Email header ${name} is managed by hono-email and must not be set in custom headers.`,
       )
     }
@@ -549,11 +551,11 @@ const appendAttachmentHeaders = (lines: string[], attachment: ResolvedEmailAttac
 
   for (const [name, value] of Object.entries(attachment.headers)) {
     if (!HEADER_NAME_PATTERN.test(name)) {
-      throw new Error(`Invalid attachment header name: ${name}`)
+      throw new EmailValidationError(`Invalid attachment header name: ${name}`)
     }
 
     if (PROTECTED_ATTACHMENT_HEADERS.has(name.toLowerCase())) {
-      throw new Error(
+      throw new EmailValidationError(
         `Attachment header ${name} is managed by hono-email and must not be set in attachment headers.`,
       )
     }

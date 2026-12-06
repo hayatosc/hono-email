@@ -4,6 +4,7 @@ import type {
   SmtpSocket,
   SmtpSocketAddress,
 } from '../../smtp/types'
+import { EmailValidationError } from '../../utils'
 
 const CLOUDFLARE_SOCKETS_MODULE = 'cloudflare:sockets'
 
@@ -78,7 +79,9 @@ const toSmtpSocket = (socket: CloudflareSocket): SmtpSocket => ({
 export const cloudflareSmtpConnector: SmtpConnector = {
   async connect(address: SmtpSocketAddress, options: SmtpConnectorOptions): Promise<SmtpSocket> {
     if (address.port === 25) {
-      throw new Error('Cloudflare Workers does not allow outbound SMTP connections on port 25.')
+      throw new EmailValidationError(
+        'Cloudflare Workers does not allow outbound SMTP connections on port 25.',
+      )
     }
 
     const connect = await loadConnect()

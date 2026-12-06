@@ -5,7 +5,7 @@ import type {
   EmailAttachmentLimits,
   EmailHeaders,
 } from '../email'
-import { base64ToBytes, bytesToBase64 } from './utils'
+import { EmailValidationError, base64ToBytes, bytesToBase64 } from './utils'
 
 const DATA_URI_PATTERN = /^data:([^,]*?),(.*)$/is
 const DEFAULT_CONTENT_TYPE = 'application/octet-stream'
@@ -54,7 +54,7 @@ const decodeAttachmentBase64 = (value: string): Uint8Array =>
 const hexToBytes = (value: string): Uint8Array => {
   const sanitized = value.replace(/\s+/g, '')
   if (sanitized.length % 2 !== 0 || /[^0-9a-f]/iu.test(sanitized)) {
-    throw new Error('Attachment content contains invalid hex data.')
+    throw new EmailValidationError('Attachment content contains invalid hex data.')
   }
 
   const output = new Uint8Array(sanitized.length / 2)
@@ -115,7 +115,7 @@ const getAttachmentSizeLimit = (limits: EmailAttachmentLimits | undefined): numb
   }
 
   if (!Number.isSafeInteger(limit) || limit < 1) {
-    throw new Error('maxAttachmentSize must be a positive integer.')
+    throw new EmailValidationError('maxAttachmentSize must be a positive integer.')
   }
 
   return limit
@@ -127,7 +127,7 @@ const assertAttachmentSizeBytes = (
   limit: number | undefined,
 ): void => {
   if (limit !== undefined && byteLength > limit) {
-    throw new Error(`${attachmentLabel(attachment)} exceeds maxAttachmentSize.`)
+    throw new EmailValidationError(`${attachmentLabel(attachment)} exceeds maxAttachmentSize.`)
   }
 }
 
@@ -167,7 +167,7 @@ const readReadableStream = async (
       }
 
       if (!(result.value instanceof Uint8Array)) {
-        throw new TypeError('Attachment stream must return Uint8Array chunks.')
+        throw new EmailValidationError('Attachment stream must return Uint8Array chunks.')
       }
       chunks.push(result.value)
       totalLength += result.value.byteLength
@@ -193,7 +193,7 @@ const fetchAttachment = async (
   limit: number | undefined,
 ): Promise<AttachmentContentSource> => {
   if (globalThis.fetch === undefined) {
-    throw new Error('Fetching attachment URLs requires a fetch implementation.')
+    throw new EmailValidationError('Fetching attachment URLs requires a fetch implementation.')
   }
 
   const response = await globalThis.fetch(
@@ -261,7 +261,7 @@ const resolveAttachmentContent = async (
       return fetchAttachment(attachment.path, attachment, attachment.httpHeaders, limit)
     }
 
-    throw new Error(
+    throw new EmailValidationError(
       'Local attachment paths are not read by hono-email. Read the file in user code and pass it as attachment content instead.',
     )
   }
@@ -270,7 +270,7 @@ const resolveAttachmentContent = async (
     return fetchAttachment(attachment.href, attachment, attachment.httpHeaders, limit)
   }
 
-  throw new Error('Email attachment requires content, path, or href.')
+  throw new EmailValidationError('Email attachment requires content, path, or href.')
 }
 
 const resolveAttachmentContentSync = (attachment: EmailAttachment): AttachmentContentSource => {
@@ -297,7 +297,7 @@ const resolveAttachmentContentSync = (attachment: EmailAttachment): AttachmentCo
     }
   }
 
-  throw new Error(
+  throw new EmailValidationError(
     'This attachment source requires async resolution. Use sendEmail() or buildRawEmailMessageAsync().',
   )
 }

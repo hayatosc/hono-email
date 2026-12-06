@@ -1,5 +1,11 @@
 import type { EmailDkimOptions } from '../index'
-import { CRLF, base64ToBytes, bytesToBase64, normalizeLineEndings } from '../utils'
+import {
+  CRLF,
+  EmailValidationError,
+  base64ToBytes,
+  bytesToBase64,
+  normalizeLineEndings,
+} from '../utils'
 
 const DEFAULT_HEADER_FIELD_NAMES = [
   'From',
@@ -117,7 +123,7 @@ const decodePemPrivateKey = (pem: string): Uint8Array => {
     return wrapPkcs1InPkcs8(decodeDkimBase64(pkcs1))
   }
 
-  throw new Error(
+  throw new EmailValidationError(
     'Invalid DKIM private key: expected PKCS#8 PRIVATE KEY or PKCS#1 RSA PRIVATE KEY PEM.',
   )
 }
@@ -125,7 +131,7 @@ const decodePemPrivateKey = (pem: string): Uint8Array => {
 const getSubtleCrypto = (): SubtleCrypto => {
   const subtle = globalThis.crypto?.subtle
   if (subtle === undefined) {
-    throw new Error('DKIM signing requires Web Crypto support.')
+    throw new EmailValidationError('DKIM signing requires Web Crypto support.')
   }
 
   return subtle
@@ -160,11 +166,15 @@ const importDkimKey = async (
     const isEdKey = isEd25519Pkcs8(keyData)
 
     if (configuredAlgorithm === 'ed25519-sha256' && !isEdKey) {
-      throw new Error("Configured DKIM algorithm 'ed25519-sha256' does not match RSA private key.")
+      throw new EmailValidationError(
+        "Configured DKIM algorithm 'ed25519-sha256' does not match RSA private key.",
+      )
     }
 
     if (configuredAlgorithm === 'rsa-sha256' && isEdKey) {
-      throw new Error("Configured DKIM algorithm 'rsa-sha256' does not match Ed25519 private key.")
+      throw new EmailValidationError(
+        "Configured DKIM algorithm 'rsa-sha256' does not match Ed25519 private key.",
+      )
     }
 
     const isEd25519 = isEdKey
@@ -192,10 +202,13 @@ const importDkimKey = async (
     )
     return { key, algorithm: 'rsa-sha256' }
   } catch (error) {
-    if (error instanceof Error) {
+    if (error instanceof EmailValidationError) {
       throw error
     }
-    throw new Error('Invalid DKIM private key.', { cause: error })
+    throw new EmailValidationError(
+      error instanceof Error ? error.message : 'Invalid DKIM private key.',
+      { cause: error },
+    )
   }
 }
 
@@ -203,7 +216,7 @@ const splitMessage = (rawMessage: string): { body: string; headers: ParsedHeader
   const normalized = normalizeLineEndings(rawMessage)
   const boundary = normalized.indexOf(`${CRLF}${CRLF}`)
   if (boundary < 0) {
-    throw new Error('Invalid email message: missing header/body separator.')
+    throw new EmailValidationError('Invalid email message: missing header/body separator.')
   }
 
   const headerBlock = normalized.slice(0, boundary)
@@ -221,7 +234,7 @@ const splitMessage = (rawMessage: string): { body: string; headers: ParsedHeader
     if (current !== '') {
       const colonIndex = current.indexOf(':')
       if (colonIndex < 1) {
-        throw new Error(`Invalid email header: ${current}`)
+        throw new EmailValidationError(`Invalid email header: ${current}`)
       }
       headers.push({
         name: current.slice(0, colonIndex),
@@ -235,7 +248,7 @@ const splitMessage = (rawMessage: string): { body: string; headers: ParsedHeader
   if (current !== '') {
     const colonIndex = current.indexOf(':')
     if (colonIndex < 1) {
-      throw new Error(`Invalid email header: ${current}`)
+      throw new EmailValidationError(`Invalid email header: ${current}`)
     }
     headers.push({
       name: current.slice(0, colonIndex),
@@ -267,7 +280,7 @@ const canonicalizeBodyRelaxed = (body: string): string => {
 const canonicalizeHeaderRelaxed = (rawHeader: string): string => {
   const colonIndex = rawHeader.indexOf(':')
   if (colonIndex < 1) {
-    throw new Error(`Invalid email header: ${rawHeader}`)
+    throw new EmailValidationError(`Invalid email header: ${rawHeader}`)
   }
 
   const name = rawHeader.slice(0, colonIndex).trim().toLowerCase()
@@ -296,13 +309,13 @@ const normalizeHeaderFieldNames = (
 
 const validateDkimOptions = (options: EmailDkimOptions): void => {
   if (!DKIM_DOMAIN_PATTERN.test(options.domainName)) {
-    throw new Error(
+    throw new EmailValidationError(
       'Invalid DKIM domainName: expected a DNS domain without whitespace or separators.',
     )
   }
 
   if (!DKIM_SELECTOR_PATTERN.test(options.keySelector)) {
-    throw new Error(
+    throw new EmailValidationError(
       'Invalid DKIM keySelector: expected a selector without whitespace or separators.',
     )
   }
@@ -315,14 +328,14 @@ const validateDkimOptions = (options: EmailDkimOptions): void => {
   ) {
     const displayAlgorithm =
       typeof rawAlgorithm === 'string' ? rawAlgorithm : JSON.stringify(rawAlgorithm)
-    throw new Error(
+    throw new EmailValidationError(
       `Invalid DKIM algorithm: ${displayAlgorithm}. Expected 'rsa-sha256' or 'ed25519-sha256'.`,
     )
   }
 
   for (const fieldName of [...(options.headerFieldNames ?? []), ...(options.skipFields ?? [])]) {
     if (!HEADER_FIELD_NAME_PATTERN.test(fieldName)) {
-      throw new Error(`Invalid DKIM header field name: ${fieldName}`)
+      throw new EmailValidationError(`Invalid DKIM header field name: ${fieldName}`)
     }
   }
 }
@@ -370,7 +383,7 @@ export const applyDkimSignature = async (
   const { body, headers } = splitMessage(rawMessage)
   const headerFieldNames = normalizeHeaderFieldNames(options, headers)
   if (headerFieldNames.length === 0) {
-    throw new Error('DKIM signing requires at least one signed header field.')
+    throw new EmailValidationError('DKIM signing requires at least one signed header field.')
   }
 
   const { key, algorithm } = await importDkimKey(options.privateKey, options.algorithm)

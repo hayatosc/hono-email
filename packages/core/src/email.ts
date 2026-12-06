@@ -1,6 +1,6 @@
 import type { Child } from 'hono/jsx'
 
-import type { RequestRetryOptions } from './adapter/utils'
+import { EmailValidationError, type RequestRetryOptions } from './adapter/utils'
 import type { RenderOptions } from './index'
 import {
   dispatchMailEvent,
@@ -291,38 +291,40 @@ export const formatUnsubscribeHeaders = (
   unsubscribe: EmailUnsubscribeOptions,
 ): Record<string, string> => {
   if (typeof unsubscribe.url !== 'string' || unsubscribe.url.trim() === '') {
-    throw new Error('[hono-email] unsubscribe.url must be a non-empty string.')
+    throw new EmailValidationError('[hono-email] unsubscribe.url must be a non-empty string.')
   }
   if (
     containsControlOrNewline(unsubscribe.url) ||
     unsubscribe.url.includes('<') ||
     unsubscribe.url.includes('>')
   ) {
-    throw new Error(
+    throw new EmailValidationError(
       '[hono-email] unsubscribe.url must not contain control characters, newlines, or angle brackets (<, >).',
     )
   }
   if (!/^https?:\/\//i.test(unsubscribe.url)) {
-    throw new Error(
+    throw new EmailValidationError(
       `[hono-email] unsubscribe.url must use http:// or https:// protocol: "${unsubscribe.url}"`,
     )
   }
 
   if (unsubscribe.email !== undefined) {
     if (typeof unsubscribe.email !== 'string' || unsubscribe.email.trim() === '') {
-      throw new Error('[hono-email] unsubscribe.email must be a non-empty string when provided.')
+      throw new EmailValidationError(
+        '[hono-email] unsubscribe.email must be a non-empty string when provided.',
+      )
     }
     if (
       containsControlOrNewline(unsubscribe.email) ||
       unsubscribe.email.includes('<') ||
       unsubscribe.email.includes('>')
     ) {
-      throw new Error(
+      throw new EmailValidationError(
         '[hono-email] unsubscribe.email must not contain control characters, newlines, or angle brackets (<, >).',
       )
     }
     if (!unsubscribe.email.includes('@')) {
-      throw new Error(
+      throw new EmailValidationError(
         `[hono-email] unsubscribe.email must be a valid email address: "${unsubscribe.email}"`,
       )
     }

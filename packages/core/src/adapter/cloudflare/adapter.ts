@@ -23,6 +23,7 @@ import {
   requireProviderRecipientError,
 } from '../provider'
 import {
+  EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
   isPermanentHttpStatus,
@@ -56,7 +57,9 @@ const asSingleAddressPath = (
   }
 
   if (paths.length > 1) {
-    throw new Error(`Cloudflare Email Service supports at most one ${fieldName} address.`)
+    throw new EmailValidationError(
+      `Cloudflare Email Service supports at most one ${fieldName} address.`,
+    )
   }
 
   return paths[0]
@@ -95,7 +98,7 @@ const asWorkerReplyTo = (
   }
 
   if (addresses.length > 1) {
-    throw new Error('Cloudflare Email Service supports at most one replyTo address.')
+    throw new EmailValidationError('Cloudflare Email Service supports at most one replyTo address.')
   }
 
   const firstAddress = addresses[0]
@@ -110,7 +113,7 @@ const buildRestAttachment = (
   attachment: ResolvedEmailAttachment,
 ): CloudflareEmailRestAttachment => {
   if (attachment.filename === undefined) {
-    throw new Error('Cloudflare Email Service attachments require a filename.')
+    throw new EmailValidationError('Cloudflare Email Service attachments require a filename.')
   }
 
   return {
@@ -126,7 +129,7 @@ const buildWorkerAttachment = (
   attachment: ResolvedEmailAttachment,
 ): CloudflareEmailWorkerAttachment => {
   if (attachment.filename === undefined) {
-    throw new Error('Cloudflare Email Service attachments require a filename.')
+    throw new EmailValidationError('Cloudflare Email Service attachments require a filename.')
   }
 
   return {
@@ -147,7 +150,7 @@ const buildRestPayload = (
   const replyTo = asSingleAddressPath(message.replyTo, 'replyTo')
   const to = asCloudflareEmailRecipientField(toAddressList(message.to))
   if (to === undefined) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
   const restAttachments = attachments.map(buildRestAttachment)
   validateEmailHeaders(message.headers)
@@ -175,7 +178,7 @@ const buildWorkersPayload = (
   const replyTo = asWorkerReplyTo(message.replyTo)
   const to = asCloudflareEmailRecipientField(toAddressList(message.to))
   if (to === undefined) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
   const workerAttachments = attachments.map(buildWorkerAttachment)
   validateEmailHeaders(message.headers)
@@ -295,7 +298,7 @@ export const CloudflareEmailAdapter = (options: CloudflareEmailAdapterOptions): 
       }
     } catch (error) {
       if (error instanceof CloudflareEmailConnectorError) {
-        const isValidation = error.errorMessages.some((msg) => isValidationError(new Error(msg)))
+        const isValidation = isValidationError(error.cause)
         const permanent =
           error.status !== undefined ? isPermanentHttpStatus(error.status) : isValidation
         return failedReceipt(error.errorMessages, {

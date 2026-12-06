@@ -16,7 +16,7 @@ import {
   validateEmailHeaders,
 } from '../message'
 import { collectProviderRecipients, failedReceipt, getProviderRecipientError } from '../provider'
-import { getAbortReasonMessage } from '../utils'
+import { EmailValidationError, classifyFetchError, getAbortReasonMessage } from '../utils'
 import type { VoidEmailAdapterOptions, VoidEmailSendInput, VoidEmailSendResult } from './types'
 
 export { renderEmailMessage, sendEmail } from '../index'
@@ -56,13 +56,13 @@ const buildInput = async (
   const bcc = toAddressList(message.bcc).map(toVoidAddress)
   const [replyTo, ...otherReplies] = toAddressList(message.replyTo)
   if (otherReplies.length > 0) {
-    throw new Error('Void supports at most one Reply-To address.')
+    throw new EmailValidationError('Void supports at most one Reply-To address.')
   }
   const replyAddress = replyTo === undefined ? undefined : toVoidAddress(replyTo)
   const resolved = await resolveEmailAttachments(message.attachments, limits)
   const attachments = resolved.map((attachment) => {
     if (!attachment.filename) {
-      throw new Error('Void attachments require a filename.')
+      throw new EmailValidationError('Void attachments require a filename.')
     }
     return {
       filename: attachment.filename,
@@ -244,10 +244,9 @@ export const VoidEmailAdapter = (options: VoidEmailAdapterOptions): EmailAdapter
       input = await buildInput(message, options.limits)
     } catch (error) {
       return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        category: 'validation',
-        permanent: true,
         rejected: recipients,
         cause: error,
+        ...classifyFetchError(error),
       })
     }
 
