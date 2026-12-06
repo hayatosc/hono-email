@@ -1,5 +1,5 @@
 import type { EmailSendOptions } from '../index'
-import { fetchWithTimeoutAndRetry, parseRetryAfterMs } from '../utils'
+import { EmailValidationError, fetchWithTimeoutAndRetry, parseRetryAfterMs } from '../utils'
 import type {
   CloudflareEmailConnector,
   CloudflareEmailConnectorRequest,
@@ -31,7 +31,7 @@ const validateApiBaseUrl = (url: string): void => {
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return
   }
-  throw new Error(
+  throw new EmailValidationError(
     'Cloudflare REST adapter requires HTTPS. API tokens must not be sent over plaintext.',
   )
 }
@@ -108,7 +108,7 @@ const buildResponseText = (result: CloudflareRestResult): string =>
   `Cloudflare Email Service delivered ${result.delivered.length}, queued ${result.queued.length}, bounced ${result.permanent_bounces.length}.`
 
 const createMissingFetchError = (): Error =>
-  new Error('Cloudflare REST connector requires a fetch implementation.')
+  new EmailValidationError('Cloudflare REST connector requires a fetch implementation.')
 
 /**
  * Creates a Cloudflare Email REST API connector.

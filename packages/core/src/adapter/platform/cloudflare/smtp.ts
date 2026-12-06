@@ -4,6 +4,7 @@ import type {
   SmtpSocket,
   SmtpSocketAddress,
 } from '../../smtp/types'
+import { EmailValidationError } from '../../utils'
 
 const CLOUDFLARE_SOCKETS_MODULE = 'cloudflare:sockets'
 
@@ -40,18 +41,18 @@ const isCloudflareSocket = (value: unknown): value is CloudflareSocket => {
 const loadConnect = async (): Promise<CloudflareConnect> => {
   const socketsModule: unknown = await import(CLOUDFLARE_SOCKETS_MODULE)
   if (typeof socketsModule !== 'object' || socketsModule === null) {
-    throw new Error('cloudflare:sockets did not load a module object.')
+    throw new EmailValidationError('cloudflare:sockets did not load a module object.')
   }
 
   const connect = (socketsModule as { connect?: unknown }).connect
   if (typeof connect !== 'function') {
-    throw new Error('cloudflare:sockets does not export connect().')
+    throw new EmailValidationError('cloudflare:sockets does not export connect().')
   }
 
   return (address, options) => {
     const socket: unknown = Reflect.apply(connect, undefined, [address, options])
     if (!isCloudflareSocket(socket)) {
-      throw new Error('cloudflare:sockets connect() returned an invalid socket.')
+      throw new EmailValidationError('cloudflare:sockets connect() returned an invalid socket.')
     }
 
     return socket
@@ -78,7 +79,9 @@ const toSmtpSocket = (socket: CloudflareSocket): SmtpSocket => ({
 export const cloudflareSmtpConnector: SmtpConnector = {
   async connect(address: SmtpSocketAddress, options: SmtpConnectorOptions): Promise<SmtpSocket> {
     if (address.port === 25) {
-      throw new Error('Cloudflare Workers does not allow outbound SMTP connections on port 25.')
+      throw new EmailValidationError(
+        'Cloudflare Workers does not allow outbound SMTP connections on port 25.',
+      )
     }
 
     const connect = await loadConnect()

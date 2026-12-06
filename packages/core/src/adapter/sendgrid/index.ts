@@ -19,6 +19,7 @@ import {
   requireProviderRecipientError,
 } from '../provider'
 import {
+  EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
@@ -118,13 +119,15 @@ const validateApiBaseUrl = (url: string): void => {
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return
   }
-  throw new Error('SendGrid adapter requires HTTPS. API tokens must not be sent over plaintext.')
+  throw new EmailValidationError(
+    'SendGrid adapter requires HTTPS. API tokens must not be sent over plaintext.',
+  )
 }
 
 const getFetch = (fetchImplementation: SendGridFetch | undefined): SendGridFetch => {
   const resolvedFetch = fetchImplementation ?? globalThis.fetch
   if (resolvedFetch === undefined) {
-    throw new Error('SendGridAdapter requires a fetch implementation.')
+    throw new EmailValidationError('SendGridAdapter requires a fetch implementation.')
   }
 
   return resolvedFetch
@@ -197,7 +200,7 @@ const buildPayload = async (
 
   const to = asMailAddressList(message.to)
   if (to.length === 0) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
   const cc = asMailAddressList(message.cc)
@@ -206,7 +209,7 @@ const buildPayload = async (
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   const sendGridAttachments = attachments.map((attachment): SendGridAttachment => {
     if (attachment.filename === undefined) {
-      throw new Error('SendGrid attachments require a filename.')
+      throw new EmailValidationError('SendGrid attachments require a filename.')
     }
 
     return {
