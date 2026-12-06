@@ -78,4 +78,4 @@ This runs the same GitHub Actions CI workflow locally using [actrun](https://git
 
 ### Documentation Dependencies
 
-Keep Starlight on `0.41.x` while the documentation site targets Cloudflare Workers. [Starlight 0.42 and later use satori at render time](https://github.com/withastro/starlight/issues/4194), which is not supported by the Workers runtime. Astro can still use newer satori versions at build time. `bun run lint` runs `tools/lint/check-repo-invariants.mjs`, which rejects any other Starlight range, a bun version that differs from `mise.toml`, and an override range that differs from the same package's dependency range.
+Keep Starlight on `0.41.x` while the documentation site targets Cloudflare Workers. [Starlight 0.42 and later use Satteri at render time](https://github.com/withastro/starlight/issues/4194), which is not supported by the Workers runtime. Astro can still use newer Satteri versions at build time. `bun run lint` runs `tools/lint/check-repo-invariants.mjs`, which rejects any other Starlight range, a bun version that differs from `mise.toml`, and an override range that differs from the same package's dependency range.

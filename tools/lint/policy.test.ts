@@ -208,14 +208,14 @@ test('repo invariants reject an override range that differs from the declared de
     )
   }))
 
-test('repo invariants reject Starlight 0.42 because Workers cannot run satori', () =>
+test('repo invariants reject Starlight 0.42 because Workers cannot run Satteri', () =>
   withFixture(async (cwd) => {
     await writeInvariantsFixture(cwd, { starlight: '^0.42.0' })
     const result = Bun.spawnSync([process.execPath, invariants], { cwd })
     const output = result.stderr.toString()
     expect(result.exitCode).toBe(1)
     expect(output).toContain('docs/package.json @astrojs/starlight is "^0.42.0"')
-    expect(output).toContain('use satori at render time')
+    expect(output).toContain('use Satteri at render time')
     expect(output).toContain('https://github.com/withastro/starlight/issues/4194')
   }))
 
