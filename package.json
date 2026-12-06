@@ -14,7 +14,7 @@
     "release": "changeset publish",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
-    "lint": "bun run build && bun run sync:docs && oxlint --disable-nested-config . && bun tools/lint/check-suppressions.mjs",
+    "lint": "bun run build && bun run sync:docs && oxlint --disable-nested-config . && bun tools/lint/check-suppressions.mjs && bun tools/lint/check-repo-invariants.mjs",
     "lint:types": "bun run lint",
     "sync:docs": "bun run --filter 'hono-email-docs' sync",
     "test": "bun test --path-ignore-patterns='_build' packages/core/src packages/tailwind-plugin/src packages/preview/src docs/src tools/lint",
