@@ -15,6 +15,7 @@ import {
   requireProviderRecipientError,
 } from '../provider'
 import {
+  EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
@@ -167,14 +168,14 @@ const buildPayload = async (
 ): Promise<PostmarkPayload> => {
   const to = asAddressField(message.to)
   if (to === undefined) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
   const replyTo = asAddressField(message.replyTo)
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   const postmarkAttachments = attachments.map((attachment): PostmarkAttachment => {
     if (attachment.filename === undefined) {
-      throw new Error('Postmark attachments require a filename.')
+      throw new EmailValidationError('Postmark attachments require a filename.')
     }
 
     return {

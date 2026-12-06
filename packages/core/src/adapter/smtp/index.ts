@@ -1,5 +1,6 @@
 import type { EmailAdapter, EmailMessage, SendEmailReceipt } from '../index'
 import { buildRawEmailMessageAsync, resolveEmailEnvelope } from '../message'
+import { EmailValidationError } from '../utils'
 import { applyDkimSignature } from './dkim'
 import {
   DEFAULT_CLIENT_NAME,
@@ -125,7 +126,7 @@ export class SmtpTransport implements EmailAdapter {
     const fromUrl = options.url !== undefined ? parseSmtpUrl(options.url) : undefined
     const hostname = options.hostname ?? fromUrl?.hostname
     if (hostname === undefined || hostname === '') {
-      throw new Error('SMTP hostname is required.')
+      throw new EmailValidationError('SMTP hostname is required.')
     }
     const port = options.port ?? fromUrl?.port ?? 587
     const secure = options.secure ?? fromUrl?.secure

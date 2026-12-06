@@ -19,6 +19,7 @@ import {
   requireProviderRecipientError,
 } from '../provider'
 import {
+  EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
@@ -161,7 +162,7 @@ const buildPayload = async (
 
   const to = asMailAddressList(message.to)
   if (to.length === 0) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
   const cc = asMailAddressList(message.cc)
@@ -170,7 +171,7 @@ const buildPayload = async (
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   const sendGridAttachments = attachments.map((attachment): SendGridAttachment => {
     if (attachment.filename === undefined) {
-      throw new Error('SendGrid attachments require a filename.')
+      throw new EmailValidationError('SendGrid attachments require a filename.')
     }
 
     return {

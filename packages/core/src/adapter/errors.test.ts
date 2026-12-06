@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { generateKeyPairSync } from 'node:crypto'
 
+import { SesAdapter } from './aws-ses'
 import { CloudflareEmailAdapter } from './cloudflare'
 import { RESTConnector } from './cloudflare/rest'
 import type { EmailAdapter, EmailMessage } from './index'
@@ -8,6 +10,7 @@ import { PostmarkAdapter } from './postmark'
 import { ResendAdapter } from './resend'
 import { SendGridAdapter } from './sendgrid'
 import { SmtpTransport } from './smtp'
+import { VoidEmailAdapter } from './void'
 
 const message: EmailMessage = {
   from: 'sender@example.com',
@@ -89,6 +92,30 @@ const adapters: Array<[string, (failure: Error) => EmailAdapter]> = [
         },
       }),
   ],
+  [
+    'AWS SES',
+    (failure) =>
+      SesAdapter({
+        client: {
+          async send() {
+            throw failure
+          },
+        },
+      }),
+  ],
+]
+
+const allAdapters: Array<[string, (failure: Error) => EmailAdapter]> = [
+  ...adapters,
+  [
+    'Void',
+    (failure) =>
+      VoidEmailAdapter({
+        async sendEmail() {
+          throw failure
+        },
+      }),
+  ],
 ]
 
 describe('built-in adapter error contract', () => {
@@ -110,7 +137,7 @@ describe('built-in adapter error contract', () => {
     }
   })
 
-  test.each(adapters)(
+  test.each(allAdapters)(
     '%s reports invalid message headers as receipts before delivery',
     async (_name, create) => {
       const adapter = create(new Error('Delivery must not be attempted'))
@@ -131,6 +158,115 @@ describe('built-in adapter error contract', () => {
       }
     },
   )
+
+  test.each(allAdapters)(
+    '%s classifies attachments without content, path, or href as permanent validation',
+    async (_name, create) => {
+      const adapter = create(new Error('Delivery must not be attempted'))
+      try {
+        const receipt = await adapter.send({
+          ...message,
+          attachments: [{ filename: 'empty.txt' }],
+        })
+        expect(receipt).toMatchObject({
+          successful: false,
+          accepted: [],
+          errorMessages: ['Email attachment requires content, path, or href.'],
+          category: 'validation',
+          permanent: true,
+        })
+      } finally {
+        if (adapter instanceof SmtpTransport) await adapter.close()
+      }
+    },
+  )
+
+  test.each(allAdapters)(
+    '%s classifies comma-injected addresses as permanent validation',
+    async (_name, create) => {
+      const adapter = create(new Error('Delivery must not be attempted'))
+      try {
+        const receipt = await adapter.send({
+          ...message,
+          to: 'first@example.com,second@example.com',
+        })
+        expect(receipt).toMatchObject({
+          successful: false,
+          accepted: [],
+          category: 'validation',
+          permanent: true,
+        })
+      } finally {
+        if (adapter instanceof SmtpTransport) await adapter.close()
+      }
+    },
+  )
+
+  test.each(allAdapters)(
+    '%s classifies transient attachment URL fetch errors as non-permanent connection failures',
+    async (_name, create) => {
+      const originalFetch = globalThis.fetch
+      globalThis.fetch = Object.assign(
+        async () => {
+          throw new TypeError('fetch failed')
+        },
+        { preconnect: originalFetch.preconnect },
+      )
+
+      const adapter = create(new Error('Delivery must not be attempted'))
+      try {
+        const receipt = await adapter.send({
+          ...message,
+          attachments: [{ filename: 'remote.txt', href: 'https://files.example.com/remote.txt' }],
+        })
+        expect(receipt).toMatchObject({
+          successful: false,
+          accepted: [],
+          errorMessages: ['fetch failed'],
+          category: 'connection',
+          permanent: false,
+        })
+      } finally {
+        globalThis.fetch = originalFetch
+        if (adapter instanceof SmtpTransport) await adapter.close()
+      }
+    },
+  )
+
+  test('SMTP classifies mismatched DKIM algorithm and key type as permanent validation', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    })
+    const smtp = new SmtpTransport({
+      hostname: 'smtp.example.com',
+      port: 465,
+      secure: true,
+      dkim: {
+        domainName: 'example.com',
+        keySelector: 'mail',
+        privateKey,
+        algorithm: 'ed25519-sha256',
+      },
+      connector: {
+        connect() {
+          throw new Error('Delivery must not be attempted')
+        },
+      },
+    })
+    try {
+      const receipt = await smtp.send(message)
+      expect(receipt).toMatchObject({
+        successful: false,
+        accepted: [],
+        category: 'validation',
+        permanent: true,
+      })
+    } finally {
+      await smtp.close()
+    }
+  })
 
   test('does not confuse a connector error message with SMTP transport closure', async () => {
     const failure = new Error('SMTP transport is closed.')

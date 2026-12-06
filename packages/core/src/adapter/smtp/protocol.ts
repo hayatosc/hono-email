@@ -1,4 +1,4 @@
-import { CRLF } from '../utils'
+import { CRLF, EmailValidationError } from '../utils'
 import type {
   SmtpAuth,
   SmtpRecipientRejectionPolicy,
@@ -150,7 +150,7 @@ const withTimeout = async <T>(
   }
 
   if (!Number.isSafeInteger(timeout) || timeout < 1) {
-    throw new Error(`${label} timeout must be a positive integer.`)
+    throw new EmailValidationError(`${label} timeout must be a positive integer.`)
   }
 
   let timeoutId: ReturnType<typeof setTimeout> | undefined
@@ -171,13 +171,13 @@ const withTimeout = async <T>(
 
 const validateSmtpPath = (path: string, label: string): void => {
   if (/[\r\n>]/.test(path)) {
-    throw new Error(`Invalid ${label}: must not contain CR, LF, or ">".`)
+    throw new EmailValidationError(`Invalid ${label}: must not contain CR, LF, or ">".`)
   }
 }
 
 const validateClientName = (name: string): void => {
   if (/[\r\n ]/.test(name)) {
-    throw new Error('Invalid SMTP client name: must not contain CR, LF, or spaces.')
+    throw new EmailValidationError('Invalid SMTP client name: must not contain CR, LF, or spaces.')
   }
 }
 
@@ -214,7 +214,7 @@ class SmtpProtocolClient {
 
   async startTls(): Promise<void> {
     if (this.#socket.startTls === undefined) {
-      throw new Error('SMTP connector does not support STARTTLS.')
+      throw new EmailValidationError('SMTP connector does not support STARTTLS.')
     }
 
     this.#reader.releaseLock()

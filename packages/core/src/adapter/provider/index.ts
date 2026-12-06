@@ -12,6 +12,7 @@ import type {
   FailedSendReceipt,
 } from '../index'
 import { addressToPath, formatEmailAddress, toAddressList, validateEmailHeaders } from '../message'
+import { EmailValidationError } from '../utils'
 
 export type {
   EmailAdapter,
@@ -135,7 +136,7 @@ export const requireProviderRecipientError = (message: EmailMessage): string =>
 
 const buildProviderAttachment = (attachment: ResolvedEmailAttachment): ProviderEmailAttachment => {
   if (attachment.filename === undefined) {
-    throw new Error('Provider email attachments require a filename.')
+    throw new EmailValidationError('Provider email attachments require a filename.')
   }
 
   return {
@@ -156,7 +157,7 @@ export const buildProviderEmailPayload = async (
   const providerAttachments = attachments.map(buildProviderAttachment)
   const to = asProviderEmailAddressField(message.to)
   if (to === undefined) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
   const cc = asProviderEmailAddressField(message.cc)

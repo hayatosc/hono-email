@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import * as smtp from '.'
 import { rejection } from '../../../../../test-utils/promise'
+import { EmailValidationError } from '../utils'
 import { SmtpCommandError } from './protocol'
 import { classifySmtpFailure, failedReceipt, SmtpTransportClosedError } from './receipt'
 
@@ -104,7 +105,9 @@ describe('classifySmtpFailure and failedReceipt', () => {
   })
 
   test('classifies validation errors as category validation and permanent true', () => {
-    const error = new Error('Invalid SMTP recipient: must not contain CR, LF, or ">".')
+    const error = new EmailValidationError(
+      'Invalid SMTP recipient: must not contain CR, LF, or ">".',
+    )
     const classification = classifySmtpFailure(error)
     expect(classification).toEqual({
       category: 'validation',
