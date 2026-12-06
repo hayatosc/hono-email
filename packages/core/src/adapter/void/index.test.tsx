@@ -346,6 +346,43 @@ describe('Void Framework adapter', () => {
     expect(fallback).toHaveBeenCalledTimes(1)
   })
 
+  test('does not fall back after a one-shot attachment stream was read', async () => {
+    const fallback = createFallback()
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]))
+        controller.close()
+      },
+    })
+    const receipt = await FallbackAdapter([
+      VoidEmailAdapter({ sendEmail: createSender() }),
+      { send: fallback },
+    ]).send({
+      ...message,
+      attachments: [
+        { filename: 'file.bin', content: stream },
+        { filename: 'remote.txt', href: 'http://127.0.0.1:1/missing' },
+      ],
+    })
+
+    expect(receipt).toMatchObject({ successful: false, permanent: true })
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
+  test('falls back when an attachment URL fails and no stream was consumed', async () => {
+    const fallback = createFallback()
+    const receipt = await FallbackAdapter([
+      VoidEmailAdapter({ sendEmail: createSender() }),
+      { send: fallback },
+    ]).send({
+      ...message,
+      attachments: [{ filename: 'remote.txt', href: 'http://127.0.0.1:1/missing' }],
+    })
+
+    expect(receipt).toMatchObject({ successful: true, messageId: 'fallback-1' })
+    expect(fallback).toHaveBeenCalledTimes(1)
+  })
+
   test('checks for cancellation before and after asynchronous preparation', async () => {
     const sender = createSender()
     const adapter = VoidEmailAdapter({ sendEmail: sender })

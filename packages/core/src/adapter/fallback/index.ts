@@ -5,6 +5,7 @@ import type {
   FailedSendReceipt,
   SendEmailReceipt,
 } from '../index'
+import { EmailValidationError } from '../utils'
 
 /**
  * Event emitted when FallbackAdapter transitions to the next adapter after a failure.
@@ -59,12 +60,12 @@ export function FallbackAdapter(options: FallbackAdapterOptions | EmailAdapter[]
   const { adapters, onFallback } = opts
 
   if (!Array.isArray(adapters) || adapters.length === 0) {
-    throw new Error('FallbackAdapter requires at least one adapter.')
+    throw new EmailValidationError('FallbackAdapter requires at least one adapter.')
   }
 
   for (const adapter of adapters) {
     if (typeof adapter !== 'object' || adapter === null || typeof adapter.send !== 'function') {
-      throw new Error('FallbackAdapter: every adapter must provide a send() method.')
+      throw new EmailValidationError('FallbackAdapter: every adapter must provide a send() method.')
     }
   }
 

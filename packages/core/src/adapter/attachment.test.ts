@@ -7,6 +7,7 @@ import {
   resolveEmailAttachments,
   resolveEmailAttachmentsSync,
 } from './attachment'
+import { EmailValidationError } from './utils'
 
 const first = <T>(arr: T[]): T => {
   const item = arr[0]
@@ -283,6 +284,12 @@ describe('resolveEmailAttachments - data URI', () => {
     expect(new TextDecoder().decode(first(result).content)).toBe('plain text')
     expect(first(result).contentType).toBe('text/plain')
   })
+
+  test('malformed percent-encoding is a permanent validation error', async () => {
+    expect(
+      await throwingRejection(resolveEmailAttachments([{ path: 'data:text/plain,%GG' }])),
+    ).toThrow(EmailValidationError)
+  })
 })
 
 describe('resolveEmailAttachments - fetch', () => {
@@ -333,6 +340,20 @@ describe('resolveEmailAttachments - fetch', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+
+  test('non-Latin-1 HTTP header values are permanent validation errors', async () => {
+    expect(
+      await throwingRejection(
+        resolveEmailAttachments([
+          {
+            filename: 'a.txt',
+            href: 'https://example.com/a.txt',
+            httpHeaders: { 'X-Token': '你' },
+          },
+        ]),
+      ),
+    ).toThrow(EmailValidationError)
   })
 
   test('fetch with httpHeaders passes headers', async () => {

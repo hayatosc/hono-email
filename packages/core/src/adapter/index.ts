@@ -68,3 +68,4 @@ export const sendEmail = async (options: SendEmailOptions): Promise<SendEmailRec
 
 export { FallbackAdapter, type FallbackAdapterOptions, type FallbackEvent } from './fallback'
 export { withDeliveryRules, type DeliveryRulesOptions, type InterceptOptions } from './rules'
+export { EmailValidationError } from './utils'

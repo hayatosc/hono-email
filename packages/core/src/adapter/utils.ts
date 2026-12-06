@@ -1,5 +1,23 @@
 import type { EmailErrorCategory } from '../email'
 
+const EMAIL_VALIDATION_ERROR_BRAND = Symbol.for('hono-email.validation-error')
+
+/**
+ * Error thrown when an email message, attachment, header, or adapter configuration is invalid.
+ * Built-in adapters classify instances as permanent `'validation'` failures without relying on
+ * error-message regexes.
+ */
+export class EmailValidationError extends Error {
+  readonly category: EmailErrorCategory = 'validation'
+  readonly permanent: true = true
+
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'EmailValidationError'
+    Object.defineProperty(this, EMAIL_VALIDATION_ERROR_BRAND, { value: true })
+  }
+}
+
 export const getAbortReasonMessage = (signal: AbortSignal): string => {
   const reason: unknown = signal.reason
   if (typeof reason === 'object' && reason !== null && 'message' in reason) {
@@ -43,7 +61,7 @@ export const base64ToBytes = (value: string, invalidDataErrorMessage: string): U
 
     const index = BASE64_ALPHABET.indexOf(character)
     if (index < 0) {
-      throw new Error(invalidDataErrorMessage)
+      throw new EmailValidationError(invalidDataErrorMessage)
     }
 
     bits = (bits << 6) | index
@@ -104,32 +122,18 @@ export const isValidationError = (error: unknown): boolean => {
     return false
   }
 
+  if (
+    error instanceof EmailValidationError ||
+    Reflect.get(error, EMAIL_VALIDATION_ERROR_BRAND) === true
+  ) {
+    return true
+  }
+
   if (error.name === 'ValidationException' || error.name === 'MessageRejected') {
     return true
   }
 
-  const message = error.message
-  return (
-    /^Invalid (email|header|attachment|URL|DKIM)/i.test(message) ||
-    /^Invalid SMTP (recipient|envelope sender|client name)/i.test(message) ||
-    /invalid (base64|hex) data/i.test(message) ||
-    /must not contain/i.test(message) ||
-    /^Email address (string )?must (contain|hold) a single address/i.test(message) ||
-    /must not exceed/i.test(message) ||
-    /ByteString/i.test(message) ||
-    /is managed by hono-email/i.test(message) ||
-    /cannot be folded/i.test(message) ||
-    /exceeds (maximum size|maxAttachmentSize)/i.test(message) ||
-    /maxAttachmentSize must be/i.test(message) ||
-    /attachments? require[^\n]{0,100}filename/i.test(message) ||
-    /supports at most one/i.test(message) ||
-    /requires[^\n]{0,100}support/i.test(message) ||
-    /requires at least one/i.test(message) ||
-    /must include at least one (recipient|address)/i.test(message) ||
-    /requires https/i.test(message) ||
-    /must not be sent over plaintext/i.test(message) ||
-    /requires a fetch implementation/i.test(message)
-  )
+  return error instanceof TypeError && /^Invalid URL/i.test(error.message)
 }
 
 /**
@@ -139,12 +143,12 @@ export const classifyFetchError = (
   error: unknown,
 ): { category: EmailErrorCategory; permanent: boolean } => {
   if (error instanceof Error) {
-    if (error.name === 'AbortError' || /timed out/i.test(error.message)) {
-      return { category: 'timeout', permanent: false }
-    }
-
     if (isValidationError(error)) {
       return { category: 'validation', permanent: true }
+    }
+
+    if (error.name === 'AbortError' || /timed out/i.test(error.message)) {
+      return { category: 'timeout', permanent: false }
     }
   }
 
