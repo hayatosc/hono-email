@@ -281,6 +281,9 @@ describe('HTTP adapter apiBaseUrl HTTPS contract', () => {
           category: 'validation',
           permanent: true,
         })
+        if (!receipt.successful) {
+          expect(receipt.errorMessages[0], `${name} with ${url}`).toContain(`${name} adapter`)
+        }
       }
       expect(fetchCalled).toBe(false)
     })

@@ -60,13 +60,22 @@ export const base64ToBytes = (value: string, invalidDataErrorMessage: string): U
 
 export const normalizeLineEndings = (value: string): string => value.replace(/\r\n|\r|\n/g, CRLF)
 
+// WHATWG `hostname` is `::1`. Node and Bun currently return `[::1]`.
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
 /**
  * Ensures an HTTP adapter's `apiBaseUrl` uses HTTPS (allowing plain HTTP only for loopback hosts).
  */
 export const validateApiBaseUrl = (url: string, adapterName: string): void => {
-  const parsed = new URL(url)
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch (error) {
+    throw new Error(
+      `${adapterName} adapter requires HTTPS. API tokens must not be sent over plaintext. ${url} is not a valid URL.`,
+      { cause: error },
+    )
+  }
   if (parsed.protocol === 'https:') {
     return
   }
