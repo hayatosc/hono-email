@@ -142,7 +142,14 @@ const parseDataUri = (value: string): AttachmentContentSource | undefined => {
   const metadataParts = metadata.split(';').filter((part) => part !== '')
   const contentType = metadataParts.find((part) => !part.includes('=') && part !== 'base64')
   const isBase64 = metadataParts.some((part) => part.toLowerCase() === 'base64')
-  const decoded = decodeURIComponent(data)
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(data)
+  } catch (error) {
+    throw new EmailValidationError('Attachment data URI contains invalid percent-encoding.', {
+      cause: error,
+    })
+  }
 
   return {
     content: isBase64 ? decodeAttachmentBase64(decoded) : new TextEncoder().encode(decoded),
@@ -186,6 +193,10 @@ const readReadableStream = async (
   return output
 }
 
+const isInvalidFetchHeaderValue = (error: unknown): error is TypeError =>
+  error instanceof TypeError &&
+  (/ByteString/i.test(error.message) || /^Header ['"].+['"] has invalid value/i.test(error.message))
+
 const fetchAttachment = async (
   href: string,
   attachment: EmailAttachment,
@@ -196,14 +207,25 @@ const fetchAttachment = async (
     throw new EmailValidationError('Fetching attachment URLs requires a fetch implementation.')
   }
 
-  const response = await globalThis.fetch(
-    href,
-    headers === undefined
-      ? undefined
-      : {
-          headers,
-        },
-  )
+  let response: Response
+  try {
+    response = await globalThis.fetch(
+      href,
+      headers === undefined
+        ? undefined
+        : {
+            headers,
+          },
+    )
+  } catch (error) {
+    if (isInvalidFetchHeaderValue(error)) {
+      throw new EmailValidationError(
+        'Attachment HTTP header values must be ByteStrings (code points 0-255).',
+        { cause: error },
+      )
+    }
+    throw error
+  }
   if (!response.ok) {
     throw new Error(`Attachment URL returned ${response.status} ${response.statusText}.`)
   }

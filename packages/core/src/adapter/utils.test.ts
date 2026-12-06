@@ -358,6 +358,12 @@ describe('classifyFetchError', () => {
 
     const timeoutError = new Error('Request timed out after 30000ms.')
     expect(classifyFetchError(timeoutError)).toEqual({ category: 'timeout', permanent: false })
+
+    const timedOutValidation = new EmailValidationError('The "timed out" template is invalid.')
+    expect(classifyFetchError(timedOutValidation)).toEqual({
+      category: 'validation',
+      permanent: true,
+    })
   })
 
   test('classifies EmailValidationError and invalid URL TypeErrors', () => {

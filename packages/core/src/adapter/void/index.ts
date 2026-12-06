@@ -243,10 +243,18 @@ export const VoidEmailAdapter = (options: VoidEmailAdapterOptions): EmailAdapter
     try {
       input = await buildInput(message, options.limits)
     } catch (error) {
+      const classified = classifyFetchError(error)
+      // Promise.all starts every attachment at once, so a later URL failure can
+      // leave an earlier one-shot stream already consumed. Retrying that message
+      // would send the empty stream.
+      const consumedOneShotStream = (message.attachments ?? []).some(
+        (attachment) => attachment.content instanceof ReadableStream,
+      )
       return failedReceipt([error instanceof Error ? error.message : String(error)], {
         rejected: recipients,
         cause: error,
-        ...classifyFetchError(error),
+        ...classified,
+        permanent: consumedOneShotStream || classified.permanent,
       })
     }
 

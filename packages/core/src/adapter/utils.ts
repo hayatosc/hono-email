@@ -143,12 +143,12 @@ export const classifyFetchError = (
   error: unknown,
 ): { category: EmailErrorCategory; permanent: boolean } => {
   if (error instanceof Error) {
-    if (error.name === 'AbortError' || /timed out/i.test(error.message)) {
-      return { category: 'timeout', permanent: false }
-    }
-
     if (isValidationError(error)) {
       return { category: 'validation', permanent: true }
+    }
+
+    if (error.name === 'AbortError' || /timed out/i.test(error.message)) {
+      return { category: 'timeout', permanent: false }
     }
   }
 

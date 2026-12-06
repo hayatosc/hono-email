@@ -205,10 +205,8 @@ const importDkimKey = async (
     if (error instanceof EmailValidationError) {
       throw error
     }
-    throw new EmailValidationError(
-      error instanceof Error ? error.message : 'Invalid DKIM private key.',
-      { cause: error },
-    )
+    const detail = error instanceof Error && error.message !== '' ? ` ${error.message}` : ''
+    throw new EmailValidationError(`Invalid DKIM private key.${detail}`, { cause: error })
   }
 }
 
