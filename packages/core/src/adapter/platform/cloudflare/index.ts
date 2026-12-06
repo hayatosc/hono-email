@@ -8,6 +8,7 @@ import type {
   CloudflareEmailConnectorResult,
   CloudflareEmailWorkersConnectorOptions,
 } from '../../cloudflare/types'
+import { EmailValidationError } from '../../utils'
 
 export type {
   CloudflareEmailBinding,
@@ -34,7 +35,7 @@ const isCloudflareEmailBinding = (value: unknown): value is CloudflareEmailBindi
 const resolveEmailBinding = (bindingName: string): CloudflareEmailBinding => {
   const rawBinding: unknown = Reflect.get(env, bindingName)
   if (!isCloudflareEmailBinding(rawBinding)) {
-    throw new Error(
+    throw new EmailValidationError(
       `Cloudflare Email binding \`${bindingName}\` is unavailable. Configure \`send_email\` in wrangler.jsonc.`,
     )
   }
@@ -53,7 +54,9 @@ const buildConnector = (bindingName: string): CloudflareEmailConnector => ({
 
     const binding = resolveEmailBinding(bindingName)
     if (request.workersPayload === undefined) {
-      throw new Error('Cloudflare Email workers connector requires a workers payload.')
+      throw new EmailValidationError(
+        'Cloudflare Email workers connector requires a workers payload.',
+      )
     }
 
     // Note: Cloudflare Email Workers binding does not support native mid-flight cancellation or retries;

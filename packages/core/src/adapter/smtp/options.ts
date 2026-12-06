@@ -1,3 +1,4 @@
+import { EmailValidationError } from '../utils'
 import type { SmtpAuth, SmtpSecureTransport, SmtpTransportOptions } from './types'
 
 export const DEFAULT_CLIENT_NAME = 'localhost'
@@ -25,7 +26,7 @@ export type ParsedSmtpUrl = {
 export const parseSmtpUrl = (rawUrl: string): ParsedSmtpUrl => {
   const parsed = new URL(rawUrl)
   if (parsed.protocol !== 'smtp:' && parsed.protocol !== 'smtps:') {
-    throw new Error(`Unsupported SMTP URL protocol: ${parsed.protocol}`)
+    throw new EmailValidationError(`Unsupported SMTP URL protocol: ${parsed.protocol}`)
   }
 
   const isSmtps = parsed.protocol === 'smtps:'
@@ -34,7 +35,9 @@ export const parseSmtpUrl = (rawUrl: string): ParsedSmtpUrl => {
     try {
       return decodeURIComponent(value)
     } catch {
-      throw new Error(`Failed to decode SMTP URL ${fieldName}: malformed percent-encoding.`)
+      throw new EmailValidationError(
+        `Failed to decode SMTP URL ${fieldName}: malformed percent-encoding.`,
+      )
     }
   }
 
@@ -84,7 +87,7 @@ export const resolveMaxConnections = (maxConnections: number | undefined): numbe
   }
 
   if (!Number.isSafeInteger(maxConnections) || maxConnections < 1) {
-    throw new Error('SMTP pool maxConnections must be a positive integer.')
+    throw new EmailValidationError('SMTP pool maxConnections must be a positive integer.')
   }
 
   return maxConnections
@@ -96,7 +99,7 @@ export const resolveMaxMessages = (maxMessages: number | undefined): number | un
   }
 
   if (!Number.isSafeInteger(maxMessages) || maxMessages < 1) {
-    throw new Error('SMTP pool maxMessages must be a positive integer.')
+    throw new EmailValidationError('SMTP pool maxMessages must be a positive integer.')
   }
 
   return maxMessages
@@ -110,7 +113,9 @@ export const resolveIdleTimeout = (idleTimeout: number | undefined): number | un
   }
 
   if (!Number.isSafeInteger(idleTimeout) || idleTimeout < 1 || idleTimeout > MAX_IDLE_TIMEOUT_MS) {
-    throw new Error('SMTP pool idleTimeout must be a positive integer no greater than 2147483647.')
+    throw new EmailValidationError(
+      'SMTP pool idleTimeout must be a positive integer no greater than 2147483647.',
+    )
   }
 
   return idleTimeout
@@ -126,7 +131,7 @@ export const withTimeout = async <T>(
   }
 
   if (!Number.isSafeInteger(timeout) || timeout < 1) {
-    throw new Error(`${label} timeout must be a positive integer.`)
+    throw new EmailValidationError(`${label} timeout must be a positive integer.`)
   }
 
   let timeoutId: ReturnType<typeof setTimeout> | undefined

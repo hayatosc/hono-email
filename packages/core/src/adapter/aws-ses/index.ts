@@ -5,7 +5,12 @@ import { resolveEmailAttachments } from '../attachment'
 import type { EmailErrorCategory, EmailMessage, SendEmailReceipt } from '../index'
 import { formatEmailAddress, toAddressList, validateEmailHeaders } from '../message'
 import { collectProviderRecipients, failedReceipt } from '../provider'
-import { getAbortReasonMessage, isPermanentHttpStatus, isValidationError } from '../utils'
+import {
+  EmailValidationError,
+  getAbortReasonMessage,
+  isPermanentHttpStatus,
+  isValidationError,
+} from '../utils'
 import type { SesAdapterOptions, SesEmailAdapter, SesSendOptions } from './types'
 
 export { renderEmailMessage, sendEmail } from '../index'
@@ -42,7 +47,7 @@ const buildInput = async (
   const resolved = await resolveEmailAttachments(message.attachments, defaults.limits)
   const attachments = resolved.map((attachment): Attachment => {
     if (attachment.filename === undefined) {
-      throw new Error('SES attachments require a filename.')
+      throw new EmailValidationError('SES attachments require a filename.')
     }
     return {
       FileName: attachment.filename,

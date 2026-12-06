@@ -6,6 +6,7 @@ import {
   getProviderRecipientError,
 } from '../provider'
 import {
+  EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
@@ -70,13 +71,15 @@ const validateApiBaseUrl = (url: string): void => {
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return
   }
-  throw new Error('Resend adapter requires HTTPS. API tokens must not be sent over plaintext.')
+  throw new EmailValidationError(
+    'Resend adapter requires HTTPS. API tokens must not be sent over plaintext.',
+  )
 }
 
 const getFetch = (fetchImplementation: ResendFetch | undefined): ResendFetch => {
   const resolvedFetch = fetchImplementation ?? globalThis.fetch
   if (resolvedFetch === undefined) {
-    throw new Error('ResendAdapter requires a fetch implementation.')
+    throw new EmailValidationError('ResendAdapter requires a fetch implementation.')
   }
 
   return resolvedFetch

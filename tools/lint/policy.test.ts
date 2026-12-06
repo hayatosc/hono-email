@@ -141,3 +141,109 @@ test('the fallback rejects Oxlint and ESLint directives independently of Oxlint'
       'fixture.svelte:1: Inline Oxlint and ESLint directives are not allowed',
     )
   }))
+
+const invariants = join(root, 'tools/lint/check-repo-invariants.mjs')
+
+async function writeInvariantsFixture(
+  cwd: string,
+  options: {
+    miseBun?: string
+    packageManager?: string
+    docsPackageManager?: string
+    nodeTypes?: string
+    nodeTypesOverride?: string
+    starlight?: string
+    examplePackageManager?: string
+  },
+) {
+  await Bun.write(join(cwd, 'mise.toml'), `[tools]\nbun = "${options.miseBun ?? '1.4.5'}"\n`)
+  await Bun.write(
+    join(cwd, 'package.json'),
+    JSON.stringify({
+      packageManager: options.packageManager ?? 'bun@1.4.5',
+      devDependencies: { '@types/node': options.nodeTypes ?? '^26.6.11' },
+      overrides: { '@types/node': options.nodeTypesOverride ?? '^26.6.11' },
+    }),
+  )
+  await Bun.write(
+    join(cwd, 'docs/package.json'),
+    JSON.stringify({
+      packageManager: options.docsPackageManager ?? 'bun@1.4.5',
+      dependencies: { '@astrojs/starlight': options.starlight ?? '^0.41.11' },
+    }),
+  )
+  if (options.examplePackageManager !== undefined) {
+    await Bun.write(
+      join(cwd, 'examples/node-smtp/package.json'),
+      JSON.stringify({ packageManager: options.examplePackageManager }),
+    )
+  }
+}
+
+test('repo invariants accept the pinned bun, override, and Starlight ranges', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, {})
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('repo invariants reject the bun mismatch from #64', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, { miseBun: '1.3.13', packageManager: 'bun@1.3.12' })
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain(
+      'package.json packageManager is "bun@1.3.12" but mise.toml pins bun 1.3.13. Set packageManager to "bun@1.3.13".',
+    )
+  }))
+
+test('repo invariants reject an override range that differs from the declared dependency', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, { nodeTypes: '26.1.2', nodeTypesOverride: '^26.1.2' })
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain(
+      '@types/node is "26.1.2" in package.json dependencies but "^26.1.2" in overrides. Use the same range in both places.',
+    )
+  }))
+
+test('repo invariants reject Starlight 0.42 because Workers cannot run Satteri', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, { starlight: '^0.42.0' })
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    const output = result.stderr.toString()
+    expect(result.exitCode).toBe(1)
+    expect(output).toContain('docs/package.json @astrojs/starlight is "^0.42.0"')
+    expect(output).toContain('use Satteri at render time')
+    expect(output).toContain('https://github.com/withastro/starlight/issues/4194')
+  }))
+
+test('repo invariants accept a bun pin with flexible mise spacing', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, {})
+    await Bun.write(join(cwd, 'mise.toml'), '[tools]\n  bun="1.4.5"  \n')
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('repo invariants report corrupt package.json instead of throwing', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, {})
+    await Bun.write(join(cwd, 'package.json'), '{')
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain('package.json is not valid JSON')
+    expect(result.stderr.toString()).toContain('Fix the file so lint can check its pins.')
+  }))
+
+test('repo invariants reject a nested packageManager that drifts from mise.toml', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, { examplePackageManager: 'bun@1.3.12' })
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain(
+      'examples/node-smtp/package.json packageManager is "bun@1.3.12" but mise.toml pins bun 1.4.5. Set packageManager to "bun@1.4.5".',
+    )
+  }))

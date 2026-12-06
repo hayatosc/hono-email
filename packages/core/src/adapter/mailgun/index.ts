@@ -16,6 +16,7 @@ import {
   requireProviderRecipientError,
 } from '../provider'
 import {
+  EmailValidationError,
   bytesToBase64,
   classifyFetchError,
   getAbortReasonMessage,
@@ -85,13 +86,15 @@ const validateApiBaseUrl = (url: string): void => {
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return
   }
-  throw new Error('Mailgun adapter requires HTTPS. API tokens must not be sent over plaintext.')
+  throw new EmailValidationError(
+    'Mailgun adapter requires HTTPS. API tokens must not be sent over plaintext.',
+  )
 }
 
 const getFetch = (fetchImplementation: MailgunFetch | undefined): MailgunFetch => {
   const resolvedFetch = fetchImplementation ?? globalThis.fetch
   if (resolvedFetch === undefined) {
-    throw new Error('MailgunAdapter requires a fetch implementation.')
+    throw new EmailValidationError('MailgunAdapter requires a fetch implementation.')
   }
 
   return resolvedFetch
@@ -168,7 +171,9 @@ const appendReplyTo = (
 
 const assertFormDataSupport = (): void => {
   if (globalThis.FormData === undefined || globalThis.Blob === undefined) {
-    throw new Error('MailgunAdapter requires FormData and Blob support for multipart requests.')
+    throw new EmailValidationError(
+      'MailgunAdapter requires FormData and Blob support for multipart requests.',
+    )
   }
 }
 
@@ -180,7 +185,7 @@ const buildFormData = async (
 
   const recipients = toAddressList(message.to)
   if (recipients.length === 0) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
   const form = new FormData()
@@ -197,7 +202,7 @@ const buildFormData = async (
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   for (const attachment of attachments) {
     if (attachment.filename === undefined) {
-      throw new Error('Mailgun attachments require a filename.')
+      throw new EmailValidationError('Mailgun attachments require a filename.')
     }
 
     const isInline = attachment.contentDisposition === 'inline' || attachment.cid !== undefined

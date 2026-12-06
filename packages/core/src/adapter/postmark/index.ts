@@ -15,6 +15,7 @@ import {
   requireProviderRecipientError,
 } from '../provider'
 import {
+  EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
@@ -119,13 +120,15 @@ const validateApiBaseUrl = (url: string): void => {
   if (hostname === 'localhost' || hostname === '127.0.0.1') {
     return
   }
-  throw new Error('Postmark adapter requires HTTPS. API tokens must not be sent over plaintext.')
+  throw new EmailValidationError(
+    'Postmark adapter requires HTTPS. API tokens must not be sent over plaintext.',
+  )
 }
 
 const getFetch = (fetchImplementation: PostmarkFetch | undefined): PostmarkFetch => {
   const resolvedFetch = fetchImplementation ?? globalThis.fetch
   if (resolvedFetch === undefined) {
-    throw new Error('PostmarkAdapter requires a fetch implementation.')
+    throw new EmailValidationError('PostmarkAdapter requires a fetch implementation.')
   }
 
   return resolvedFetch
@@ -203,14 +206,14 @@ const buildPayload = async (
 ): Promise<PostmarkPayload> => {
   const to = asAddressField(message.to)
   if (to === undefined) {
-    throw new Error(requireProviderRecipientError(message))
+    throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
   const replyTo = asAddressField(message.replyTo)
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   const postmarkAttachments = attachments.map((attachment): PostmarkAttachment => {
     if (attachment.filename === undefined) {
-      throw new Error('Postmark attachments require a filename.')
+      throw new EmailValidationError('Postmark attachments require a filename.')
     }
 
     return {

@@ -4,6 +4,7 @@ import type {
   SmtpSocket,
   SmtpSocketAddress,
 } from '../../smtp/types'
+import { EmailValidationError } from '../../utils'
 
 type BunTcpSocket = {
   write(data: Uint8Array): number
@@ -44,7 +45,7 @@ const isBunRuntime = (value: unknown): value is BunRuntime => {
 const getBunRuntime = (): BunRuntime => {
   const bun: unknown = Reflect.get(globalThis, 'Bun')
   if (!isBunRuntime(bun)) {
-    throw new Error('Bun SMTP connector requires Bun.connect.')
+    throw new EmailValidationError('Bun SMTP connector requires Bun.connect.')
   }
 
   return bun
@@ -79,7 +80,7 @@ const createDeferred = <T>(): {
 export const bunSmtpConnector: SmtpConnector = {
   async connect(address: SmtpSocketAddress, options: SmtpConnectorOptions): Promise<SmtpSocket> {
     if (options.secureTransport === 'starttls') {
-      throw new Error(
+      throw new EmailValidationError(
         'Bun SMTP connector does not support STARTTLS. Use port 465 with TLS instead.',
       )
     }

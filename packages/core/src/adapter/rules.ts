@@ -7,6 +7,7 @@ import type {
   SendEmailReceipt,
 } from './index'
 import { addressToPath, formatEmailAddress, toAddressList } from './message'
+import { EmailValidationError } from './utils'
 
 /**
  * Options for intercepting outgoing email destinations (e.g. for staging or QA environments).
@@ -108,7 +109,7 @@ export function withDeliveryRules(
   rules: DeliveryRulesOptions,
 ): EmailAdapter {
   if (typeof adapter !== 'object' || adapter === null || typeof adapter.send !== 'function') {
-    throw new Error('withDeliveryRules requires an adapter with a send() method.')
+    throw new EmailValidationError('withDeliveryRules requires an adapter with a send() method.')
   }
 
   let suppressSet: Set<string> | undefined

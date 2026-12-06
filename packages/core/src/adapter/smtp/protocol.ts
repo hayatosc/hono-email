@@ -1,4 +1,4 @@
-import { CRLF, normalizeLineEndings } from '../utils'
+import { CRLF, EmailValidationError, normalizeLineEndings } from '../utils'
 import { withTimeout } from './options'
 import type {
   SmtpAuth,
@@ -143,13 +143,13 @@ const isExpectedCode = (response: SmtpCommandResponse, expectedCodes: number[]):
 
 const validateSmtpPath = (path: string, label: string): void => {
   if (/[\r\n>]/.test(path)) {
-    throw new Error(`Invalid ${label}: must not contain CR, LF, or ">".`)
+    throw new EmailValidationError(`Invalid ${label}: must not contain CR, LF, or ">".`)
   }
 }
 
 const validateClientName = (name: string): void => {
   if (/[\r\n ]/.test(name)) {
-    throw new Error('Invalid SMTP client name: must not contain CR, LF, or spaces.')
+    throw new EmailValidationError('Invalid SMTP client name: must not contain CR, LF, or spaces.')
   }
 }
 
@@ -186,7 +186,7 @@ class SmtpProtocolClient {
 
   async startTls(): Promise<void> {
     if (this.#socket.startTls === undefined) {
-      throw new Error('SMTP connector does not support STARTTLS.')
+      throw new EmailValidationError('SMTP connector does not support STARTTLS.')
     }
 
     this.#reader.releaseLock()

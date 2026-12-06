@@ -4,6 +4,7 @@ import type {
   SmtpSocket,
   SmtpSocketAddress,
 } from '../../smtp/types'
+import { EmailValidationError } from '../../utils'
 
 type DenoConn = {
   readable: ReadableStream<Uint8Array>
@@ -35,7 +36,7 @@ const isDenoRuntime = (value: unknown): value is DenoRuntime => {
 const getDenoRuntime = (): DenoRuntime => {
   const deno: unknown = Reflect.get(globalThis, 'Deno')
   if (!isDenoRuntime(deno)) {
-    throw new Error(
+    throw new EmailValidationError(
       'Deno SMTP connector requires Deno.connect, Deno.connectTls, and Deno.startTls.',
     )
   }
