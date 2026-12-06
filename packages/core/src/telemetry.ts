@@ -1,3 +1,4 @@
+import { toAddressList } from './adapter/message'
 import type { EmailAddress, EmailMessage, FailedSendReceipt, SuccessfulSendReceipt } from './email'
 
 /**
@@ -142,13 +143,6 @@ const toAddressPath = (address: EmailAddress): string => {
     return trimmed
   }
   return address.address
-}
-
-const toAddressList = (addresses: EmailAddress | EmailAddress[] | undefined): EmailAddress[] => {
-  if (addresses === undefined) {
-    return []
-  }
-  return Array.isArray(addresses) ? addresses : [addresses]
 }
 
 /**

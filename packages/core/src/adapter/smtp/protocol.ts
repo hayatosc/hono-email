@@ -1,4 +1,5 @@
-import { CRLF } from '../utils'
+import { CRLF, normalizeLineEndings } from '../utils'
+import { withTimeout } from './options'
 import type {
   SmtpAuth,
   SmtpRecipientRejectionPolicy,
@@ -140,35 +141,6 @@ const encodeAsciiBase64 = (value: string): string => {
 const isExpectedCode = (response: SmtpCommandResponse, expectedCodes: number[]): boolean =>
   expectedCodes.includes(response.code)
 
-const withTimeout = async <T>(
-  task: Promise<T>,
-  timeout: number | undefined,
-  label: string,
-): Promise<T> => {
-  if (timeout === undefined) {
-    return await task
-  }
-
-  if (!Number.isSafeInteger(timeout) || timeout < 1) {
-    throw new Error(`${label} timeout must be a positive integer.`)
-  }
-
-  let timeoutId: ReturnType<typeof setTimeout> | undefined
-  const timeoutTask = new Promise<never>((_resolve, reject) => {
-    timeoutId = setTimeout(() => {
-      reject(new Error(`${label} timed out after ${timeout}ms.`))
-    }, timeout)
-  })
-
-  try {
-    return await Promise.race([task, timeoutTask])
-  } finally {
-    if (timeoutId !== undefined) {
-      clearTimeout(timeoutId)
-    }
-  }
-}
-
 const validateSmtpPath = (path: string, label: string): void => {
   if (/[\r\n>]/.test(path)) {
     throw new Error(`Invalid ${label}: must not contain CR, LF, or ">".`)
@@ -182,7 +154,7 @@ const validateClientName = (name: string): void => {
 }
 
 const dotStuffMessage = (rawMessage: string): string => {
-  const normalized = rawMessage.replace(/\r\n|\r|\n/g, CRLF)
+  const normalized = normalizeLineEndings(rawMessage)
   return normalized
     .split(CRLF)
     .map((line) => (line.startsWith('.') ? `.${line}` : line))
