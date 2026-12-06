@@ -156,6 +156,29 @@ describe('withDeliveryRules', () => {
       )
     })
 
+    it('replaces an existing x-original-to header instead of emitting a second header', async () => {
+      const mock = new TestRulesAdapter()
+      const adapter = withDeliveryRules(mock, {
+        intercept: {
+          to: 'staging@example.com',
+        },
+      })
+
+      await adapter.send({
+        from: 'sender@example.com',
+        to: 'customer@external.com',
+        subject: 'Hello',
+        html: '<p>Hi</p>',
+        text: 'Hi',
+        headers: { 'x-original-to': 'old@example.com' },
+      })
+
+      const sentMessage = mock.sentMessages[0]
+      expect(sentMessage?.headers).toEqual({
+        'X-Original-To': 'customer@external.com',
+      })
+    })
+
     it('allows recipients matching allowList to pass through unchanged', async () => {
       const mock = new TestRulesAdapter()
       const adapter = withDeliveryRules(mock, {

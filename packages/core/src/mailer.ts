@@ -1,5 +1,6 @@
 import type { Child } from 'hono/jsx'
 
+import { toAddressList } from './adapter/message'
 import type {
   EmailAdapter,
   EmailAddress,
@@ -220,13 +221,6 @@ let defaultEmailRenderer: EmailRenderer | undefined
  */
 export const setDefaultEmailRenderer = (renderer: EmailRenderer): void => {
   defaultEmailRenderer = renderer
-}
-
-const toAddressList = (addresses: EmailAddress | EmailAddress[] | undefined): EmailAddress[] => {
-  if (addresses === undefined) {
-    return []
-  }
-  return Array.isArray(addresses) ? addresses : [addresses]
 }
 
 const mergeRenderOptions = (
