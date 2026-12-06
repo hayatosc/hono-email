@@ -9,7 +9,7 @@ const fail = (message) => {
 }
 
 const mise = existsSync('mise.toml') ? readFileSync('mise.toml', 'utf8') : ''
-const bunMatch = /^bun = "([^"]+)"$/m.exec(mise)
+const bunMatch = /^\s*bun\s*=\s*"([^"]+)"\s*$/m.exec(mise)
 if (bunMatch === null) {
   fail(
     'mise.toml must set `bun = "<version>"` under [tools]. That version is the bun pin for packageManager fields.',
@@ -33,7 +33,15 @@ const readPackage = (path, options) => {
     }
     return undefined
   }
-  const parsed = /** @type {unknown} */ (JSON.parse(readFileSync(path, 'utf8')))
+  /** @type {unknown} */
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8'))
+  } catch (error) {
+    const detail = error instanceof SyntaxError ? error.message : String(error)
+    fail(`${path} is not valid JSON (${detail}). Fix the file so lint can check its pins.`)
+    return undefined
+  }
   if (!isRecord(parsed)) {
     fail(`${path} must contain a JSON object.`)
     return undefined
@@ -104,7 +112,7 @@ if (docs !== undefined) {
   const starlight = dependencies['@astrojs/starlight']
   if (!/^(?:\^|~)?0\.41\.\d+$/.test(starlight ?? '')) {
     fail(
-      `docs/package.json @astrojs/starlight is "${starlight ?? 'missing'}". Keep it on 0.41.x (for example "^0.41.11"). Starlight 0.42 and later use Satteri at render time, which Cloudflare Workers does not support (https://github.com/withastro/starlight/issues/4194).`,
+      `docs/package.json @astrojs/starlight is "${starlight ?? 'missing'}". Keep it on 0.41.x (for example "^0.41.11"). Starlight 0.42 and later use satori at render time, which Cloudflare Workers does not support (https://github.com/withastro/starlight/issues/4194).`,
     )
   }
 }

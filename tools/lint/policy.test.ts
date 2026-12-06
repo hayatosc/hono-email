@@ -208,14 +208,34 @@ test('repo invariants reject an override range that differs from the declared de
     )
   }))
 
-test('repo invariants reject Starlight 0.42 because Workers cannot run Satteri', () =>
+test('repo invariants reject Starlight 0.42 because Workers cannot run satori', () =>
   withFixture(async (cwd) => {
     await writeInvariantsFixture(cwd, { starlight: '^0.42.0' })
     const result = Bun.spawnSync([process.execPath, invariants], { cwd })
     const output = result.stderr.toString()
     expect(result.exitCode).toBe(1)
     expect(output).toContain('docs/package.json @astrojs/starlight is "^0.42.0"')
+    expect(output).toContain('use satori at render time')
     expect(output).toContain('https://github.com/withastro/starlight/issues/4194')
+  }))
+
+test('repo invariants accept a bun pin with flexible mise spacing', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, {})
+    await Bun.write(join(cwd, 'mise.toml'), '[tools]\n  bun="1.4.5"  \n')
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('repo invariants report corrupt package.json instead of throwing', () =>
+  withFixture(async (cwd) => {
+    await writeInvariantsFixture(cwd, {})
+    await Bun.write(join(cwd, 'package.json'), '{')
+    const result = Bun.spawnSync([process.execPath, invariants], { cwd })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain('package.json is not valid JSON')
+    expect(result.stderr.toString()).toContain('Fix the file so lint can check its pins.')
   }))
 
 test('repo invariants reject a nested packageManager that drifts from mise.toml', () =>
