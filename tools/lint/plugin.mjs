@@ -105,7 +105,11 @@ const plugin = {
             if (node.callee.type !== 'Identifier' || node.callee.name !== 'RegExp') return
             const pattern = node.arguments[0]
             if (!pattern) return
-            if (pattern.type === 'Literal' && typeof pattern.value === 'string' && scansTags(pattern.value)) {
+            if (
+              pattern.type === 'Literal' &&
+              typeof pattern.value === 'string' &&
+              scansTags(pattern.value)
+            ) {
               context.report({ node, message })
             }
             if (pattern.type === 'TemplateLiteral') {
