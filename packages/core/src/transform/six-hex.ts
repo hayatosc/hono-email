@@ -46,15 +46,6 @@ const expandShortHexInDeclarations = (css: string): string => {
   return result
 }
 
-/**
- * Rewrites three-digit hex colors to six digits, scoped to CSS contexts.
- *
- * Only `<style>` blocks and `style` attributes are processed so non-CSS hex
- * tokens such as `href="#abc"` are left untouched.
- *
- * @param html - HTML to process.
- * @returns HTML with short hex colors expanded inside CSS.
- */
 const expandStyleAttribute = (quoted: string): string => {
   const quote = quoted[0] ?? ''
   const value = quoted.slice(1, -1)

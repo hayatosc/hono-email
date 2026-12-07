@@ -127,19 +127,6 @@ const findRawTextClose = (html: string, start: number, name: string): HtmlTagTok
   return null
 }
 
-/**
- * Scans source boundaries without building or repairing a DOM or decoding entities.
- * `raw` is always `html.slice(start, end)`; offsets are UTF-16 indices with an
- * exclusive `end`. Tag names are lowercase and `nameEnd` is an absolute offset.
- * Comments (including Outlook payloads) are opaque. Incomplete tags/declarations
- * become text through EOF; unclosed comments and raw text also extend through EOF.
- * Raw text ends at the matching closing tag, without interpreting JS/CSS strings.
- * This deliberately does not implement HTML5 tree construction or script escapes.
- */
-/**
- * Text of a raw-text element (`style`, `script`, `textarea`, `title`).
- * The tokenizer emits one text token, then the closing tag. Nested markup is not scanned.
- */
 export const rawTextElement = (
   tokens: readonly HtmlToken[],
   openIndex: number,
