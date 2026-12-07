@@ -187,12 +187,20 @@ const plugin = {
           return {}
         }
 
-        const inClassifier = filename.endsWith('/adapter/utils.ts')
+        const inClassifier = filename.endsWith('/packages/core/src/adapter/utils.ts')
         const allowedPatterns = new Set([
           '^Invalid URL',
           'timed out',
           'ByteString',
           '^Header [\'"].+[\'"] has invalid value',
+        ])
+        const messageMethods = new Set([
+          'includes',
+          'indexOf',
+          'match',
+          'search',
+          'startsWith',
+          'endsWith',
         ])
         const messageBindings = new Set()
         const message =
@@ -200,12 +208,25 @@ const plugin = {
 
         /**
          * @param {unknown} value
+         * @returns {object | undefined}
+         */
+        const nodeOf = (value) => {
+          if (typeof value !== 'object' || value === null || !('type' in value)) return undefined
+          if (value.type === 'ChainExpression' && 'expression' in value) {
+            const inner = value.expression
+            if (typeof inner === 'object' && inner !== null && 'type' in inner) return inner
+          }
+          return value
+        }
+
+        /**
+         * @param {unknown} value
          * @returns {string | undefined}
          */
         const regexPattern = (value) => {
-          if (typeof value !== 'object' || value === null || !('type' in value)) return undefined
-          if (value.type !== 'Literal' || !('regex' in value)) return undefined
-          const regex = value.regex
+          const node = nodeOf(value)
+          if (node === undefined || node.type !== 'Literal' || !('regex' in node)) return undefined
+          const regex = node.regex
           if (typeof regex !== 'object' || regex === null || !('pattern' in regex)) return undefined
           return typeof regex.pattern === 'string' ? regex.pattern : undefined
         }
@@ -215,22 +236,43 @@ const plugin = {
          * @returns {boolean}
          */
         const isMessageMember = (value) => {
-          if (typeof value !== 'object' || value === null || !('type' in value)) return false
-          if (value.type !== 'MemberExpression' || !('computed' in value) || value.computed) {
-            return false
-          }
+          const node = nodeOf(value)
+          if (node === undefined || node.type !== 'MemberExpression') return false
           if (
-            !('property' in value) ||
-            typeof value.property !== 'object' ||
-            value.property === null
+            !('property' in node) ||
+            typeof node.property !== 'object' ||
+            node.property === null
           ) {
             return false
           }
+          if (!('type' in node.property)) return false
+          if (node.property.type === 'Identifier' && 'name' in node.property) {
+            return (
+              node.property.name === 'message' && !('computed' in node && node.computed === true)
+            )
+          }
           return (
-            'type' in value.property &&
-            value.property.type === 'Identifier' &&
-            'name' in value.property &&
-            value.property.name === 'message'
+            'computed' in node &&
+            node.computed === true &&
+            node.property.type === 'Literal' &&
+            'value' in node.property &&
+            node.property.value === 'message'
+          )
+        }
+
+        /**
+         * @param {unknown} value
+         * @returns {boolean}
+         */
+        const isMessageRead = (value) => {
+          const node = nodeOf(value)
+          if (node === undefined) return false
+          if (isMessageMember(node)) return true
+          return (
+            node.type === 'Identifier' &&
+            'name' in node &&
+            typeof node.name === 'string' &&
+            messageBindings.has(node.name)
           )
         }
 
@@ -241,23 +283,56 @@ const plugin = {
           VariableDeclarator(node) {
             if (node.id.type === 'Identifier' && isMessageMember(node.init)) {
               messageBindings.add(node.id.name)
+              return
+            }
+            if (node.id.type !== 'ObjectPattern' || node.init?.type !== 'Identifier') return
+            for (const prop of node.id.properties) {
+              if (prop.type !== 'Property' || prop.computed || prop.key.type !== 'Identifier')
+                continue
+              if (prop.key.name !== 'message') continue
+              const bound =
+                prop.value.type === 'Identifier'
+                  ? prop.value.name
+                  : prop.value.type === 'AssignmentPattern' && prop.value.left.type === 'Identifier'
+                    ? prop.value.left.name
+                    : undefined
+              if (bound !== undefined) messageBindings.add(bound)
             }
           },
           /**
            * @param {Parameters<NonNullable<Visitor['CallExpression']>>[0]} node
            */
           CallExpression(node) {
-            const callee = node.callee
-            if (callee.type !== 'MemberExpression' || callee.computed) return
-            if (callee.property.type !== 'Identifier' || callee.property.name !== 'test') return
-            const target = node.arguments[0]
-            const readsMessage =
-              isMessageMember(target) ||
-              (target?.type === 'Identifier' && messageBindings.has(target.name))
-            if (!readsMessage) return
-            const pattern = regexPattern(callee.object)
-            if (inClassifier && pattern !== undefined && allowedPatterns.has(pattern)) return
-            context.report({ node, message })
+            const callee = nodeOf(node.callee)
+            if (
+              callee === undefined ||
+              callee.type !== 'MemberExpression' ||
+              !('property' in callee) ||
+              typeof callee.property !== 'object' ||
+              callee.property === null ||
+              !('type' in callee.property) ||
+              callee.property.type !== 'Identifier' ||
+              !('name' in callee.property) ||
+              typeof callee.property.name !== 'string'
+            ) {
+              return
+            }
+            const method = callee.property.name
+            if (method === 'test') {
+              if (!isMessageRead(node.arguments[0])) return
+              const pattern = regexPattern('object' in callee ? callee.object : undefined)
+              if (inClassifier && pattern !== undefined && allowedPatterns.has(pattern)) return
+              context.report({ node, message })
+              return
+            }
+            if (
+              messageMethods.has(method) &&
+              'object' in callee &&
+              isMessageRead(callee.object) &&
+              !('computed' in callee && callee.computed === true)
+            ) {
+              context.report({ node, message })
+            }
           },
         }
       },

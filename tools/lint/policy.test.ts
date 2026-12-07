@@ -73,9 +73,11 @@ test('no-error-message-match rejects the historical validation catalog and copie
       ].join('\n'),
     )
     const { mkdir } = await import('node:fs/promises')
-    await mkdir(join(cwd, 'adapter'))
+    const classifier = 'packages/core/src/adapter/utils.ts'
+    await mkdir(join(cwd, 'packages/core/src/adapter'), { recursive: true })
+    await mkdir(join(cwd, 'other/adapter'), { recursive: true })
     await Bun.write(
-      join(cwd, 'adapter/utils.ts'),
+      join(cwd, classifier),
       [
         'export const allowed = (error: Error): boolean =>',
         '  /^Invalid URL/i.test(error.message) ||',
@@ -86,18 +88,45 @@ test('no-error-message-match rejects the historical validation catalog and copie
         'export const catalog = (error: Error): boolean => /must not contain/i.test(error.message)',
       ].join('\n'),
     )
+    await Bun.write(
+      join(cwd, 'other/adapter/utils.ts'),
+      'export const sneaky = (error: Error): boolean => /timed out/i.test(error.message)\n',
+    )
+    await Bun.write(
+      join(cwd, 'bypass.ts'),
+      [
+        'export const byIncludes = (error: Error): boolean => error.message.includes("timed out")',
+        'export const byMatch = (error: Error): boolean => error.message.match(/timed out/i) !== null',
+        'export const bySearch = (error: Error): boolean => error.message.search(/timed out/i) >= 0',
+        'export const byIndex = (error: Error): boolean => error.message.indexOf("timed out") >= 0',
+        'export const byOptional = (error: Error): boolean => /timed out/i.test(error?.message)',
+        'export const byDestructure = (error: Error): boolean => {',
+        '  const { message } = error',
+        '  return /must not contain/i.test(message)',
+        '}',
+        'export const byRegExp = (error: Error): boolean => new RegExp("timed out", "i").test(error.message)',
+      ].join('\n'),
+    )
     const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
     const output = result.stdout.toString()
     expect(result.exitCode).toBe(1)
     expect(output).toContain('historical.ts:4:')
     expect(output).toContain('historical.ts:5:')
     expect(output).toContain('historical.ts:9:')
-    expect(output).toContain('adapter/utils.ts:7:')
+    expect(output).toContain(`${classifier}:7:`)
+    expect(output).toContain('other/adapter/utils.ts:1:')
+    expect(output).toContain('bypass.ts:1:')
+    expect(output).toContain('bypass.ts:2:')
+    expect(output).toContain('bypass.ts:3:')
+    expect(output).toContain('bypass.ts:4:')
+    expect(output).toContain('bypass.ts:5:')
+    expect(output).toContain('bypass.ts:8:')
+    expect(output).toContain('bypass.ts:10:')
     expect(output).not.toContain('historical.ts:11:')
-    expect(output).not.toContain('adapter/utils.ts:2:')
-    expect(output).not.toContain('adapter/utils.ts:3:')
-    expect(output).not.toContain('adapter/utils.ts:4:')
-    expect(output).not.toContain('adapter/utils.ts:5:')
+    expect(output).not.toContain(`${classifier}:2:`)
+    expect(output).not.toContain(`${classifier}:3:`)
+    expect(output).not.toContain(`${classifier}:4:`)
+    expect(output).not.toContain(`${classifier}:5:`)
     expect(output).toContain('Throw EmailValidationError')
   }))
 
