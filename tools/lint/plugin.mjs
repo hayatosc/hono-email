@@ -38,6 +38,98 @@ const plugin = {
         }
       },
     },
+    'no-html-tag-scan': {
+      create(context) {
+        const filename = context.filename.replaceAll('\\', '/')
+        const inCore = filename.includes('/packages/core/src/')
+        const inRepo =
+          filename.includes('/packages/') ||
+          filename.includes('/docs/') ||
+          filename.includes('/examples/') ||
+          filename.includes('/runtime-tests/') ||
+          filename.includes('/tools/')
+        if (
+          (!inCore && inRepo) ||
+          filename.endsWith('/html-tokenizer.ts') ||
+          filename.endsWith('.test.ts') ||
+          filename.endsWith('.test.tsx') ||
+          filename.endsWith('.type-test.ts')
+        ) {
+          return {}
+        }
+
+        const message =
+          'Scan HTML tags with tokenizeHtml from packages/core/src/html-tokenizer.ts. A regex or indexOf tag scan treats ">" inside quotes as markup.'
+
+        /** @param {string} pattern */
+        const scansTags = (pattern) => {
+          if (pattern.includes('[^>]')) return true
+          let outside = ''
+          let depth = 0
+          for (let index = 0; index < pattern.length; index += 1) {
+            const character = pattern[index]
+            if (character === '\\') {
+              if (depth === 0) outside += character + (pattern[index + 1] ?? '')
+              index += 1
+              continue
+            }
+            if (character === '[') depth += 1
+            if (depth === 0) outside += character
+            if (character === ']' && depth > 0) depth -= 1
+          }
+          return (
+            outside.includes('><') ||
+            outside.includes('</') ||
+            outside.includes('<\\/') ||
+            (outside.includes('<') && outside.includes('\\b'))
+          )
+        }
+
+        /**
+         * @param {unknown} value
+         * @returns {string | undefined}
+         */
+        const regexPattern = (value) => {
+          if (typeof value !== 'object' || value === null || !('regex' in value)) return undefined
+          const regex = value.regex
+          if (typeof regex !== 'object' || regex === null || !('pattern' in regex)) return undefined
+          return typeof regex.pattern === 'string' ? regex.pattern : undefined
+        }
+
+        return {
+          Literal(node) {
+            const pattern = regexPattern(node)
+            if (pattern !== undefined && scansTags(pattern)) context.report({ node, message })
+          },
+          NewExpression(node) {
+            if (node.callee.type !== 'Identifier' || node.callee.name !== 'RegExp') return
+            const pattern = node.arguments[0]
+            if (!pattern) return
+            if (pattern.type === 'Literal' && typeof pattern.value === 'string' && scansTags(pattern.value)) {
+              context.report({ node, message })
+            }
+            if (pattern.type === 'TemplateLiteral') {
+              const source = pattern.quasis.map((part) => part.value.cooked ?? '').join('')
+              if (scansTags(source)) context.report({ node, message })
+            }
+          },
+          CallExpression(node) {
+            if (
+              node.callee.type !== 'MemberExpression' ||
+              node.callee.property.type !== 'Identifier' ||
+              node.callee.property.name !== 'indexOf'
+            ) {
+              return
+            }
+            const argument = node.arguments[0]
+            if (argument?.type !== 'Literal' || typeof argument.value !== 'string') return
+            const rest = argument.value.startsWith('<') ? argument.value.slice(1) : ''
+            const name = rest.startsWith('/') ? rest.slice(1) : rest
+            if (rest !== '' && /^[a-z!]/i.test(name)) context.report({ node: argument, message })
+          },
+        }
+      },
+    },
     'no-double-assertions': {
       create(context) {
         /** @param {Parameters<NonNullable<Visitor['TSAsExpression'] | Visitor['TSTypeAssertion']>>[0]} node */

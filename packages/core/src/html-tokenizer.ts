@@ -136,6 +136,33 @@ const findRawTextClose = (html: string, start: number, name: string): HtmlTagTok
  * Raw text ends at the matching closing tag, without interpreting JS/CSS strings.
  * This deliberately does not implement HTML5 tree construction or script escapes.
  */
+/**
+ * Text of a raw-text element (`style`, `script`, `textarea`, `title`).
+ * The tokenizer emits one text token, then the closing tag. Nested markup is not scanned.
+ */
+export const rawTextElement = (
+  tokens: readonly HtmlToken[],
+  openIndex: number,
+): { text: string; closeIndex: number } => {
+  const open = tokens[openIndex]
+  if (open?.type !== 'tag' || open.closing) return { text: '', closeIndex: openIndex }
+
+  const next = tokens[openIndex + 1]
+  if (next?.type === 'text') {
+    const close = tokens[openIndex + 2]
+    if (close?.type === 'tag' && close.closing && close.name === open.name) {
+      return { text: next.raw, closeIndex: openIndex + 2 }
+    }
+    return { text: next.raw, closeIndex: openIndex + 1 }
+  }
+
+  if (next?.type === 'tag' && next.closing && next.name === open.name) {
+    return { text: '', closeIndex: openIndex + 1 }
+  }
+
+  return { text: '', closeIndex: openIndex }
+}
+
 export function* tokenizeHtml(
   html: string,
   options: HtmlTokenizerOptions = {},

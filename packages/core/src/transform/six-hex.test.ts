@@ -37,6 +37,14 @@ describe('ensureSixHex', () => {
     expect(ensureSixHex('<style>.a{color:#abc}</style>')).toBe('<style>.a{color:#aabbcc}</style>')
   })
 
+  test('does not expand hex inside a quoted style tag', () => {
+    expect(
+      ensureSixHex(
+        '<div title="a><style>x{color:#abc}</style>">Keep</div><style>a{color:#def}</style>',
+      ),
+    ).toBe('<div title="a><style>x{color:#abc}</style>">Keep</div><style>a{color:#ddeeff}</style>')
+  })
+
   test('expands declaration values without changing id selectors', () => {
     expect(
       ensureSixHex(

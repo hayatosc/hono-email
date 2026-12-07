@@ -238,6 +238,42 @@ test('repo invariants report corrupt package.json instead of throwing', () =>
     expect(result.stderr.toString()).toContain('Fix the file so lint can check its pins.')
   }))
 
+test('no-html-tag-scan rejects the historical tag scans', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(
+      join(cwd, '.oxlintrc.json'),
+      JSON.stringify({
+        jsPlugins: [join(root, 'tools/lint/plugin.mjs')],
+        rules: { 'hono-email/no-html-tag-scan': 'error' },
+      }),
+    )
+    await Bun.write(
+      join(cwd, 'historical.ts'),
+      [
+        'export const pretty = (html: string) => html.replace(/></g, ">\\n<")',
+        'export const head = /<\\/head>/i',
+        'export const block = /(<style\\b[^>]*>)([\\s\\S]*?)(<\\/style>)/gi',
+        'export const closeAt = (html: string) => html.indexOf("</style>")',
+        'export const attribute = /\\bstyle=/',
+        '',
+      ].join('\n'),
+    )
+    await Bun.write(
+      join(cwd, 'html-tokenizer.ts'),
+      'export const scan = (html: string) => html.indexOf("</", 0)\n',
+    )
+    const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
+    const output = result.stdout.toString()
+    expect(result.exitCode).toBe(1)
+    expect(output).toContain('historical.ts:1:')
+    expect(output).toContain('historical.ts:2:')
+    expect(output).toContain('historical.ts:3:')
+    expect(output).toContain('historical.ts:4:')
+    expect(output).toContain('tokenizeHtml from packages/core/src/html-tokenizer.ts')
+    expect(output).not.toContain('historical.ts:5:')
+    expect(output).not.toContain('html-tokenizer.ts:')
+  }))
+
 test('repo invariants reject a nested packageManager that drifts from mise.toml', () =>
   withFixture(async (cwd) => {
     await writeInvariantsFixture(cwd, { examplePackageManager: 'bun@1.3.12' })

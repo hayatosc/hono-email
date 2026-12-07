@@ -67,3 +67,11 @@ Individual commands for quick checks:
 Keep comments for non-obvious constraints or invariants, not for restating code or narrating changes. Fix lint and type errors rather than suppressing them. Documented `@ts-expect-error` directives in `.type-test.ts` files are for negative type tests only.
 
 When changing runtime behavior, update/add colocated tests next to the source file and keep README examples aligned with exported entry points.
+
+## Rules
+
+| Rule                                                                      | Enforced by                                                                 |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Scan HTML tags with `tokenizeHtml`                                        | `hono-email/no-html-tag-scan`                                               |
+| Bun, override, and Starlight pins (Satteri stays the Starlight 0.42 name) | `tools/lint/check-repo-invariants.mjs`                                      |
+| No inline lint or type suppressions outside `.type-test.ts`               | `hono-email/no-inline-suppressions` and `tools/lint/check-suppressions.mjs` |

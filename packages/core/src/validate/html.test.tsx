@@ -20,6 +20,22 @@ const withWarnSpy = async (
   }
 }
 
+describe('style boundaries', () => {
+  test('keeps a style inside head when title text contains </head>', () => {
+    const html =
+      '<head><title></head></title><style>p{color:red}</style></head><body><p>Hi</p></body>'
+
+    expect(() => validateHtml(html)).not.toThrow()
+  })
+
+  test('keeps a style inside head when an attribute contains </head>', () => {
+    const html =
+      '<head><meta content="</head>"><style>p{color:red}</style></head><body><p>Hi</p></body>'
+
+    expect(() => validateHtml(html)).not.toThrow()
+  })
+})
+
 describe('render strict mode', () => {
   test('rejects unsupported interactive tags by default', async () => {
     expect(
