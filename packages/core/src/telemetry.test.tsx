@@ -311,6 +311,61 @@ describe('telemetry hooks with sendEmail', () => {
     expect(generalEvents[0]).toBe(failed)
   })
 
+  test('keeps a successful send when a recipient is not a valid address', async () => {
+    const sentEvents: MailSentEvent[] = []
+    const receipt = await sendEmail({
+      adapter: new MockSuccessAdapter(),
+      from: 'sender@example.com',
+      to: 'not an address',
+      subject: 'Still sent',
+      jsx: (
+        <Html>
+          <Body>
+            <Text>Hi</Text>
+          </Body>
+        </Html>
+      ),
+      hooks: {
+        onSent: (event) => {
+          sentEvents.push(event)
+        },
+      },
+    })
+
+    expect(receipt.successful).toBe(true)
+    expect(sentEvents).toHaveLength(1)
+    expect(sentEvents[0]?.recipients).toEqual(['not an address'])
+  })
+
+  test('rethrows the adapter error when a recipient is not a valid address', async () => {
+    const failedEvents: MailFailedEvent[] = []
+    const rejection = await throwingRejection(
+      sendEmail({
+        adapter: new MockThrowAdapter(),
+        from: 'sender@example.com',
+        to: 'not an address',
+        subject: 'Still failed',
+        jsx: (
+          <Html>
+            <Body>
+              <Text>Hi</Text>
+            </Body>
+          </Html>
+        ),
+        hooks: {
+          onFailed: (event) => {
+            failedEvents.push(event)
+          },
+        },
+      }),
+    )
+
+    expect(rejection).toThrow('Network timeout during transmission')
+    expect(failedEvents).toHaveLength(1)
+    expect(failedEvents[0]?.recipients).toEqual(['not an address'])
+    expect(failedEvents[0]?.receipt.errorMessages).toEqual(['Network timeout during transmission'])
+  })
+
   test('invokes onFailed and rethrows when adapter throws an error', async () => {
     const failedEvents: MailFailedEvent[] = []
 

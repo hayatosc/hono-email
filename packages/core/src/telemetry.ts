@@ -1,5 +1,6 @@
 import { addressToPath, toAddressList } from './adapter/message'
-import type { EmailMessage, FailedSendReceipt, SuccessfulSendReceipt } from './email'
+import { EmailValidationError } from './adapter/utils'
+import type { EmailAddress, EmailMessage, FailedSendReceipt, SuccessfulSendReceipt } from './email'
 
 /**
  * Event payload emitted when an email is successfully sent.
@@ -136,6 +137,15 @@ export async function publishDiagnostics(event: MailEvent): Promise<void> {
  * @param message - The rendered email message.
  * @returns Array of unique recipient address strings.
  */
+const recipientPath = (address: EmailAddress): string => {
+  try {
+    return addressToPath(address)
+  } catch (error) {
+    if (!(error instanceof EmailValidationError)) throw error
+    return typeof address === 'string' ? address.trim() : address.address
+  }
+}
+
 export function extractMessageRecipients(message: EmailMessage): string[] {
   const envelope = message.envelope
   const addresses = [
@@ -143,7 +153,7 @@ export function extractMessageRecipients(message: EmailMessage): string[] {
     ...toAddressList(envelope?.cc ?? message.cc),
     ...toAddressList(envelope?.bcc ?? message.bcc),
   ]
-  return [...new Set(addresses.map(addressToPath))]
+  return [...new Set(addresses.map(recipientPath))]
 }
 
 async function runHook<T>(

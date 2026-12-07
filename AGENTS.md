@@ -74,4 +74,4 @@ When changing runtime behavior, update/add colocated tests next to the source fi
 | ----------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | Scan HTML tags with `tokenizeHtml`                                                                          | `hono-email/no-html-tag-scan`          |
 | Classify foreign errors in `adapter/utils.ts`; throw `EmailValidationError` for errors this package creates | `hono-email/no-error-message-match`    |
-| Parse recipient paths with `addressToPath`                                                                  | `hono-email/no-private-address-parser` |
+| Parse recipient paths in `packages/core/src` with `addressToPath`                                           | `hono-email/no-private-address-parser` |
