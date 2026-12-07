@@ -168,6 +168,100 @@ const plugin = {
         return { TSAsExpression: check, TSTypeAssertion: check }
       },
     },
+    'no-error-message-match': {
+      create(context) {
+        const filename = context.filename.replaceAll('\\', '/')
+        const inCore = filename.includes('/packages/core/src/')
+        const inRepo =
+          filename.includes('/packages/') ||
+          filename.includes('/docs/') ||
+          filename.includes('/examples/') ||
+          filename.includes('/runtime-tests/') ||
+          filename.includes('/tools/')
+        if (
+          (!inCore && inRepo) ||
+          filename.endsWith('.test.ts') ||
+          filename.endsWith('.test.tsx') ||
+          filename.endsWith('.type-test.ts')
+        ) {
+          return {}
+        }
+
+        const inClassifier = filename.endsWith('/adapter/utils.ts')
+        const allowedPatterns = new Set([
+          '^Invalid URL',
+          'timed out',
+          'ByteString',
+          '^Header [\'"].+[\'"] has invalid value',
+        ])
+        const messageBindings = new Set()
+        const message =
+          'Do not classify errors by matching error.message. Throw EmailValidationError for errors this package creates. Foreign URL, timeout, and header TypeErrors are classified only by isInvalidUrlTypeError, isTimeoutError, and isInvalidFetchHeaderValue in packages/core/src/adapter/utils.ts.'
+
+        /**
+         * @param {unknown} value
+         * @returns {string | undefined}
+         */
+        const regexPattern = (value) => {
+          if (typeof value !== 'object' || value === null || !('type' in value)) return undefined
+          if (value.type !== 'Literal' || !('regex' in value)) return undefined
+          const regex = value.regex
+          if (typeof regex !== 'object' || regex === null || !('pattern' in regex)) return undefined
+          return typeof regex.pattern === 'string' ? regex.pattern : undefined
+        }
+
+        /**
+         * @param {unknown} value
+         * @returns {boolean}
+         */
+        const isMessageMember = (value) => {
+          if (typeof value !== 'object' || value === null || !('type' in value)) return false
+          if (value.type !== 'MemberExpression' || !('computed' in value) || value.computed) {
+            return false
+          }
+          if (
+            !('property' in value) ||
+            typeof value.property !== 'object' ||
+            value.property === null
+          ) {
+            return false
+          }
+          return (
+            'type' in value.property &&
+            value.property.type === 'Identifier' &&
+            'name' in value.property &&
+            value.property.name === 'message'
+          )
+        }
+
+        return {
+          /**
+           * @param {Parameters<NonNullable<Visitor['VariableDeclarator']>>[0]} node
+           */
+          VariableDeclarator(node) {
+            if (node.id.type === 'Identifier' && isMessageMember(node.init)) {
+              messageBindings.add(node.id.name)
+            }
+          },
+          /**
+           * @param {Parameters<NonNullable<Visitor['CallExpression']>>[0]} node
+           */
+          CallExpression(node) {
+            const callee = node.callee
+            if (callee.type !== 'MemberExpression' || callee.computed) return
+            if (callee.property.type !== 'Identifier' || callee.property.name !== 'test') return
+            const target = node.arguments[0]
+            const readsMessage =
+              isMessageMember(target) ||
+              (target?.type === 'Identifier' && messageBindings.has(target.name))
+            if (!readsMessage) return
+            const pattern = regexPattern(callee.object)
+            if (inClassifier && pattern !== undefined && allowedPatterns.has(pattern)) return
+            context.report({ node, message })
+          },
+        }
+      },
+    },
   }),
 }
 

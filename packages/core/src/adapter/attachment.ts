@@ -5,7 +5,12 @@ import type {
   EmailAttachmentLimits,
   EmailHeaders,
 } from '../email'
-import { EmailValidationError, base64ToBytes, bytesToBase64 } from './utils'
+import {
+  EmailValidationError,
+  base64ToBytes,
+  bytesToBase64,
+  isInvalidFetchHeaderValue,
+} from './utils'
 
 const DATA_URI_PATTERN = /^data:([^,]*?),(.*)$/is
 const DEFAULT_CONTENT_TYPE = 'application/octet-stream'
@@ -192,10 +197,6 @@ const readReadableStream = async (
   }
   return output
 }
-
-const isInvalidFetchHeaderValue = (error: unknown): error is TypeError =>
-  error instanceof TypeError &&
-  (/ByteString/i.test(error.message) || /^Header ['"].+['"] has invalid value/i.test(error.message))
 
 const fetchAttachment = async (
   href: string,

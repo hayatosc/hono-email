@@ -1,5 +1,5 @@
 import type { EmailErrorCategory, SendEmailReceipt } from '../index'
-import { isValidationError } from '../utils'
+import { isTimeoutError, isValidationError } from '../utils'
 import { SmtpCommandError, SmtpResponseBufferLimitError } from './protocol'
 
 export const CLOSED_TRANSPORT_ERROR_MESSAGE = 'SMTP transport is closed.'
@@ -36,7 +36,7 @@ export const classifySmtpFailure = (error: unknown): SmtpFailureClassification =
   }
 
   if (error instanceof Error) {
-    if (error.name === 'AbortError' || /timed out/i.test(error.message)) {
+    if (isTimeoutError(error)) {
       return { category: 'timeout', permanent: false }
     }
 

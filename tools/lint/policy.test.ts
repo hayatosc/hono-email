@@ -47,6 +47,60 @@ test('Oxlint reports source narration and chained assertions', () =>
     expect(output).not.toContain('fixture.ts:4:')
   }))
 
+test('no-error-message-match rejects the historical validation catalog and copied timeout checks', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(
+      join(cwd, '.oxlintrc.json'),
+      JSON.stringify({
+        jsPlugins: [join(root, 'tools/lint/plugin.mjs')],
+        rules: { 'hono-email/no-error-message-match': 'error' },
+      }),
+    )
+    await Bun.write(
+      join(cwd, 'historical.ts'),
+      [
+        'export const oldCatalog = (error: Error): boolean => {',
+        '  const message = error.message',
+        '  return (',
+        '    /must not contain/i.test(message) ||',
+        '    /exceeds (maximum size|maxAttachmentSize)/i.test(message)',
+        '  )',
+        '}',
+        '',
+        'export const duplicateTimeout = (error: Error): boolean => /timed out/i.test(error.message)',
+        '',
+        'export const byName = (error: Error): boolean => error.name === "AbortError"',
+      ].join('\n'),
+    )
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(join(cwd, 'adapter'))
+    await Bun.write(
+      join(cwd, 'adapter/utils.ts'),
+      [
+        'export const allowed = (error: Error): boolean =>',
+        '  /^Invalid URL/i.test(error.message) ||',
+        '  /timed out/i.test(error.message) ||',
+        '  /ByteString/i.test(error.message) ||',
+        '  /^Header [\'"].+[\'"] has invalid value/i.test(error.message)',
+        '',
+        'export const catalog = (error: Error): boolean => /must not contain/i.test(error.message)',
+      ].join('\n'),
+    )
+    const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
+    const output = result.stdout.toString()
+    expect(result.exitCode).toBe(1)
+    expect(output).toContain('historical.ts:4:')
+    expect(output).toContain('historical.ts:5:')
+    expect(output).toContain('historical.ts:9:')
+    expect(output).toContain('adapter/utils.ts:7:')
+    expect(output).not.toContain('historical.ts:11:')
+    expect(output).not.toContain('adapter/utils.ts:2:')
+    expect(output).not.toContain('adapter/utils.ts:3:')
+    expect(output).not.toContain('adapter/utils.ts:4:')
+    expect(output).not.toContain('adapter/utils.ts:5:')
+    expect(output).toContain('Throw EmailValidationError')
+  }))
+
 test('Oxlint reports disable directives even when they target the reporting rule', () =>
   withFixture(async (cwd) => {
     const rule = 'hono-email/no-inline-suppressions'
