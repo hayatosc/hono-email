@@ -1,6 +1,6 @@
 ---
 name: verify-hono-email-preview
-description: "Drive the hono-email preview CLI the way a template author does: start `hono-email preview`, list templates, and render one. Use when changing packages/preview, the preview client, or template discovery."
+description: 'Drive the hono-email preview CLI the way a template author does: start `hono-email preview`, list templates, and render one. Use when changing packages/preview, the preview client, or template discovery.'
 ---
 
 # Verify hono-email preview

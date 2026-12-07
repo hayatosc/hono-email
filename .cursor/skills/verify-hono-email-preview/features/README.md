@@ -24,8 +24,8 @@ This directory is the maintained source for verifying the preview server a templ
 
 ## Features
 
-| Feature | File | What the author does |
-| --- | --- | --- |
-| Template list | `template-list.md` | Sees the templates in the directory |
-| Render email | `render-email.md` | Opens a template and sees the email HTML |
-| Edit props | `edit-props.md` | Changes a prop and sees the new text |
+| Feature       | File               | What the author does                     |
+| ------------- | ------------------ | ---------------------------------------- |
+| Template list | `template-list.md` | Sees the templates in the directory      |
+| Render email  | `render-email.md`  | Opens a template and sees the email HTML |
+| Edit props    | `edit-props.md`    | Changes a prop and sees the new text     |
