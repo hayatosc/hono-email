@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import dc from 'node:diagnostics_channel'
 
 import { throwingRejection } from '../../../test-utils/promise'
+import { EmailValidationError } from './adapter/utils'
 import type {
   EmailAdapter,
   EmailMessage,
@@ -311,40 +312,13 @@ describe('telemetry hooks with sendEmail', () => {
     expect(generalEvents[0]).toBe(failed)
   })
 
-  test('keeps a successful send when a recipient is not a valid address', async () => {
-    const sentEvents: MailSentEvent[] = []
-    const receipt = await sendEmail({
-      adapter: new MockSuccessAdapter(),
-      from: 'sender@example.com',
-      to: 'not an address',
-      subject: 'Still sent',
-      jsx: (
-        <Html>
-          <Body>
-            <Text>Hi</Text>
-          </Body>
-        </Html>
-      ),
-      hooks: {
-        onSent: (event) => {
-          sentEvents.push(event)
-        },
-      },
-    })
-
-    expect(receipt.successful).toBe(true)
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.recipients).toEqual(['not an address'])
-  })
-
-  test('rethrows the adapter error when a recipient is not a valid address', async () => {
-    const failedEvents: MailFailedEvent[] = []
+  test('throws EmailValidationError when a recipient is not a valid address', async () => {
     const rejection = await throwingRejection(
       sendEmail({
-        adapter: new MockThrowAdapter(),
+        adapter: new MockSuccessAdapter(),
         from: 'sender@example.com',
         to: 'not an address',
-        subject: 'Still failed',
+        subject: 'Still sent',
         jsx: (
           <Html>
             <Body>
@@ -352,18 +326,10 @@ describe('telemetry hooks with sendEmail', () => {
             </Body>
           </Html>
         ),
-        hooks: {
-          onFailed: (event) => {
-            failedEvents.push(event)
-          },
-        },
       }),
     )
 
-    expect(rejection).toThrow('Network timeout during transmission')
-    expect(failedEvents).toHaveLength(1)
-    expect(failedEvents[0]?.recipients).toEqual(['not an address'])
-    expect(failedEvents[0]?.receipt.errorMessages).toEqual(['Network timeout during transmission'])
+    expect(rejection).toThrow(EmailValidationError)
   })
 
   test('invokes onFailed and rethrows when adapter throws an error', async () => {
