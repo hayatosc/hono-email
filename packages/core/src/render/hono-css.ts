@@ -64,7 +64,8 @@ const extractHonoCssFromHtml = (
 ): { css: string; foundStyleTag: boolean; html: string; sawRuntimeMarker: boolean } => {
   const tokens = [...tokenizeHtml(html)]
   const { headClose, headOpen } = headBounds(tokens)
-  const cssChunks: string[] = []
+  const styleChunks: string[] = []
+  const runtimeChunks: string[] = []
   let foundStyleTag = false
   let sawRuntimeMarker = false
   let stripped = ''
@@ -86,7 +87,7 @@ const extractHonoCssFromHtml = (
             headOpen >= 0 && headClose >= 0 && token.start >= headOpen && token.start <= headClose
           if (!insideHead) throw new Error(HONO_CSS_STYLE_HEAD_REQUIRED_ERROR_MESSAGE)
           foundStyleTag = true
-          cssChunks.push(element.text)
+          styleChunks.push(element.text)
           index = element.closeIndex
           continue
         }
@@ -96,7 +97,7 @@ const extractHonoCssFromHtml = (
         sawRuntimeMarker = true
         const matched = HONO_CSS_RUNTIME_CSS.exec(element.text)
         if (matched?.[3] !== undefined) {
-          cssChunks.push(decodeHonoCssRuntimeString(matched[3]))
+          runtimeChunks.push(decodeHonoCssRuntimeString(matched[3]))
           index = element.closeIndex
           continue
         }
@@ -111,7 +112,7 @@ const extractHonoCssFromHtml = (
   }
 
   return {
-    css: cssChunks.join('\n').trim(),
+    css: [...styleChunks, ...runtimeChunks].join('\n').trim(),
     foundStyleTag,
     html: stripped,
     sawRuntimeMarker,
