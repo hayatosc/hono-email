@@ -105,6 +105,7 @@ test('no-error-message-match rejects the historical validation catalog and copie
         '  return /must not contain/i.test(message)',
         '}',
         'export const byRegExp = (error: Error): boolean => new RegExp("timed out", "i").test(error.message)',
+        'export const byExec = (error: Error): boolean => /timed out/i.exec(error.message) !== null',
       ].join('\n'),
     )
     const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
@@ -122,6 +123,7 @@ test('no-error-message-match rejects the historical validation catalog and copie
     expect(output).toContain('bypass.ts:5:')
     expect(output).toContain('bypass.ts:8:')
     expect(output).toContain('bypass.ts:10:')
+    expect(output).toContain('bypass.ts:11:')
     expect(output).not.toContain('historical.ts:11:')
     expect(output).not.toContain(`${classifier}:2:`)
     expect(output).not.toContain(`${classifier}:3:`)

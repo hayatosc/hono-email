@@ -318,7 +318,7 @@ const plugin = {
               return
             }
             const method = callee.property.name
-            if (method === 'test') {
+            if (method === 'test' || method === 'exec') {
               if (!isMessageRead(node.arguments[0])) return
               const pattern = regexPattern('object' in callee ? callee.object : undefined)
               if (inClassifier && pattern !== undefined && allowedPatterns.has(pattern)) return
