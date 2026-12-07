@@ -337,6 +337,46 @@ const plugin = {
         }
       },
     },
+    'no-private-address-parser': {
+      create(context) {
+        const filename = context.filename.replaceAll('\\', '/')
+        const inCore = filename.includes('/packages/core/src/')
+        const inRepo =
+          filename.includes('/packages/') ||
+          filename.includes('/docs/') ||
+          filename.includes('/examples/') ||
+          filename.includes('/runtime-tests/') ||
+          filename.includes('/tools/')
+        if (
+          (!inCore && inRepo) ||
+          filename.endsWith('/adapter/message.ts') ||
+          filename.endsWith('.test.ts') ||
+          filename.endsWith('.test.tsx') ||
+          filename.endsWith('.type-test.ts')
+        ) {
+          return {}
+        }
+
+        const message =
+          'Parse addresses with addressToPath from packages/core/src/adapter/message.ts. lastIndexOf("<") drops quoted display names and skips IDNA.'
+
+        return {
+          /**
+           * @param {Parameters<NonNullable<Visitor['CallExpression']>>[0]} node
+           */
+          CallExpression(node) {
+            const callee = node.callee
+            if (callee.type !== 'MemberExpression' || callee.computed) return
+            if (callee.property.type !== 'Identifier' || callee.property.name !== 'lastIndexOf') {
+              return
+            }
+            const argument = node.arguments[0]
+            if (argument?.type !== 'Literal' || argument.value !== '<') return
+            context.report({ node, message })
+          },
+        }
+      },
+    },
   }),
 }
 

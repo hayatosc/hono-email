@@ -103,6 +103,17 @@ describe('extractMessageRecipients', () => {
       'visible-bcc@example.com',
     ])
   })
+
+  test('normalizes display names and IDNA the same way as addressToPath', () => {
+    const message: EmailMessage = {
+      from: 'sender@example.com',
+      to: 'Ada Lovelace <ada@日本.jp>',
+      subject: 'Test',
+      html: '<p>Hi</p>',
+      text: 'Hi',
+    }
+    expect(extractMessageRecipients(message)).toEqual(['ada@xn--wgv71a.jp'])
+  })
 })
 
 describe('mergeTelemetryHooks', () => {

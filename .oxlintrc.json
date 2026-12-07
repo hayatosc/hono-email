@@ -75,7 +75,8 @@
     "hono-email/no-inline-suppressions": "error",
     "hono-email/no-double-assertions": "error",
     "hono-email/no-html-tag-scan": "error",
-    "hono-email/no-error-message-match": "error"
+    "hono-email/no-error-message-match": "error",
+    "hono-email/no-private-address-parser": "error"
   },
   "env": {
     "builtin": true

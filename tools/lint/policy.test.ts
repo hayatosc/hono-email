@@ -132,6 +132,42 @@ test('no-error-message-match rejects the historical validation catalog and copie
     expect(output).toContain('Throw EmailValidationError')
   }))
 
+test('no-private-address-parser rejects the telemetry angle-bracket scan', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(
+      join(cwd, '.oxlintrc.json'),
+      JSON.stringify({
+        jsPlugins: [join(root, 'tools/lint/plugin.mjs')],
+        rules: { 'hono-email/no-private-address-parser': 'error' },
+      }),
+    )
+    await Bun.write(
+      join(cwd, 'telemetry.ts'),
+      [
+        'const toAddressPath = (address: string): string => {',
+        '  const trimmed = address.trim()',
+        '  const lastAngle = trimmed.lastIndexOf("<")',
+        '  if (trimmed.endsWith(">") && lastAngle >= 0) return trimmed.slice(lastAngle + 1, -1).trim()',
+        '  return trimmed',
+        '}',
+        'export const recipients = (envelopeTo: string | undefined, to: string): string =>',
+        '  toAddressPath(envelopeTo ?? to)',
+      ].join('\n'),
+    )
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(join(cwd, 'adapter'), { recursive: true })
+    await Bun.write(
+      join(cwd, 'adapter/message.ts'),
+      'export const parse = (value: string): number => value.lastIndexOf("<")\n',
+    )
+    const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
+    const output = result.stdout.toString()
+    expect(result.exitCode).toBe(1)
+    expect(output).toContain('telemetry.ts:3:')
+    expect(output).not.toContain('adapter/message.ts:')
+    expect(output).toContain('addressToPath')
+  }))
+
 test('Oxlint reports disable directives even when they target the reporting rule', () =>
   withFixture(async (cwd) => {
     const rule = 'hono-email/no-inline-suppressions'
