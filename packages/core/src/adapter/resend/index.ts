@@ -9,7 +9,7 @@ import {
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
-  isPermanentHttpStatus,
+  isPermanentProviderFailure,
   parseJsonBody,
   parseRetryAfterMs,
   readResponseBody,
@@ -219,11 +219,15 @@ export const ResendAdapter = (options: ResendAdapterOptions): EmailAdapter => ({
       const data = parseJsonBody(body)
 
       if (!response.ok || !isResendSuccessResponse(data)) {
+        // A message or name without an id is Resend's error document, so the email was not created.
+        // Any other 2xx body (empty, HTML, or an unexpected object) does not prove that.
+        const explicitError =
+          isRecord(data) && (typeof data.message === 'string' || typeof data.name === 'string')
         const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
         return failedReceipt([asErrorMessage(data, response, body)], {
           category: 'provider',
           code: response.status,
-          permanent: isPermanentHttpStatus(response.status),
+          permanent: isPermanentProviderFailure(response.status, response.ok && !explicitError),
           rejected: recipients,
           response: body,
           ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),

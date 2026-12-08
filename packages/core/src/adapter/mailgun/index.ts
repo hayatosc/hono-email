@@ -21,7 +21,7 @@ import {
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
-  isPermanentHttpStatus,
+  isPermanentProviderFailure,
   parseJsonBody,
   parseRetryAfterMs,
   readResponseBody,
@@ -256,11 +256,15 @@ export const MailgunAdapter = (options: MailgunAdapterOptions): EmailAdapter => 
       const data = parseJsonBody(body)
 
       if (!response.ok || !isMailgunSuccessResponse(data)) {
+        // Mailgun's error document is `{ message }` and does not include `id`. A 2xx body that
+        // is neither that document nor `{ id, message }` may already have been accepted.
+        const explicitError =
+          isRecord(data) && typeof data.message === 'string' && typeof data.id !== 'string'
         const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
         return failedReceipt([asErrorMessage(data, response, body)], {
           category: 'provider',
           code: response.status,
-          permanent: isPermanentHttpStatus(response.status),
+          permanent: isPermanentProviderFailure(response.status, response.ok && !explicitError),
           rejected: recipients,
           response: body,
           ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),

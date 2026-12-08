@@ -189,3 +189,17 @@ jobs:
             echo "expected close during connect to violate closedHasNoSocket (exit 1), got $close_status"
             exit 1
           fi
+      - name: Check the HTTP delivery model
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          quint typecheck tools/formal/http-delivery/delivery.qnt
+          quint test tools/formal/http-delivery/delivery.qnt --main delivery
+          quint run tools/formal/http-delivery/delivery.qnt --main delivery --backend rust --max-samples 80 --max-steps 12 --seed 1
+          set +e
+          quint run tools/formal/http-delivery/delivery.qnt --main delivery_historical --backend rust --max-samples 200 --max-steps 12 --seed 1 --invariant unconfirmedDoesNotFallBack
+          historical_status=$?
+          set -e
+          if [ "$historical_status" -ne 1 ]; then
+            echo "expected an unconfirmed 2xx to violate unconfirmedDoesNotFallBack (exit 1), got $historical_status"
+            exit 1
+          fi

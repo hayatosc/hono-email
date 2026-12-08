@@ -26,7 +26,7 @@ import {
   EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
-  isPermanentHttpStatus,
+  isPermanentProviderFailure,
   isValidationError,
 } from '../utils'
 import {
@@ -300,7 +300,9 @@ export const CloudflareEmailAdapter = (options: CloudflareEmailAdapterOptions): 
       if (error instanceof CloudflareEmailConnectorError) {
         const isValidation = isValidationError(error.cause)
         const permanent =
-          error.status !== undefined ? isPermanentHttpStatus(error.status) : isValidation
+          error.status !== undefined
+            ? isPermanentProviderFailure(error.status, error.unconfirmed)
+            : error.unconfirmed || isValidation
         return failedReceipt(error.errorMessages, {
           rejected: error.rejected ?? recipients,
           cause: error.cause,

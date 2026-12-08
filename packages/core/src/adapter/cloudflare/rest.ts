@@ -91,6 +91,7 @@ const readJsonResponse = async (response: Response): Promise<unknown> => {
     throw new CloudflareEmailConnectorError(['Cloudflare Email REST API returned invalid JSON.'], {
       cause: error,
       status: response.status,
+      unconfirmed: response.ok,
       ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     })
   }
@@ -158,6 +159,7 @@ export const RESTConnector = (
           ['Cloudflare Email REST API returned an unexpected response.'],
           {
             status: response.status,
+            unconfirmed: response.ok,
             ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
           },
         )
@@ -173,6 +175,8 @@ export const RESTConnector = (
             rejected: request.recipients,
             response: JSON.stringify(json),
             status: response.status,
+            // success:false is an explicit rejection. success:true with no result is not.
+            unconfirmed: response.ok && json.success && json.result === null,
             ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
           },
         )

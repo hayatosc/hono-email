@@ -19,7 +19,7 @@ import {
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
-  isPermanentHttpStatus,
+  isPermanentProviderFailure,
   parseJsonBody,
   parseRetryAfterMs,
   readResponseBody,
@@ -278,11 +278,15 @@ export const PostmarkAdapter = (options: PostmarkAdapterOptions): EmailAdapter =
       const data = parseJsonBody(body)
 
       if (!response.ok || !isPostmarkSuccessResponse(data)) {
+        // ErrorCode other than 0 is Postmark's rejection. A 2xx body without that field does not say
+        // whether the message was accepted.
+        const explicitError =
+          isRecord(data) && typeof data.ErrorCode === 'number' && data.ErrorCode !== 0
         const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
         return failedReceipt([asErrorMessage(data, response, body)], {
           category: 'provider',
           code: response.status,
-          permanent: isPermanentHttpStatus(response.status),
+          permanent: isPermanentProviderFailure(response.status, response.ok && !explicitError),
           rejected: recipients,
           response: body,
           ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
