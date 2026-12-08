@@ -172,10 +172,13 @@ describe('FallbackAdapter and SMTP recipient replies', () => {
 
         if (resetsBeforeData(codes, policy)) {
           expect(result.successful, label).toBe(false)
-          expect(result.accepted, label).toEqual([])
+          expect(result.accepted, label).toEqual(
+            recipientsFor(codes).filter((_, index) => codes[index] === 250),
+          )
           expect(result.rejected, label).toEqual(
             recipientsFor(codes).filter((_, index) => codes[index] !== 250),
           )
+          expect(new Set([...result.accepted, ...result.rejected]).size, label).toBe(codes.length)
           continue
         }
 

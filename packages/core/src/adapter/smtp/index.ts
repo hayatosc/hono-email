@@ -368,7 +368,7 @@ export class SmtpTransport implements EmailAdapter {
       slot.sentMessages += 1
       await this.#releaseOrRetireSlot(slot)
 
-      if (result.accepted.length === 0) {
+      if (result.reset === true || result.accepted.length === 0) {
         return {
           successful: false,
           accepted: result.accepted,

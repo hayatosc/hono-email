@@ -47,6 +47,9 @@ export type SmtpSendResult = {
   code?: number
   enhancedCode?: string
   permanent?: boolean
+  // True when RSET ended the transaction before DATA. Recipients who got a 250
+  // stay on `accepted`; none of them were sent the message.
+  reset?: boolean
 }
 
 export type SmtpSession = {
@@ -476,13 +479,14 @@ class ReusableSmtpSession implements SmtpSession {
         ? (rejections.find((r) => r.code >= 500 && r.code < 600) ?? rejections[0])
         : (rejections.find((r) => r.code >= 400 && r.code < 500) ?? rejections[0])
       return {
-        accepted: [],
+        accepted: recipients.accepted,
         rejected: recipients.rejected,
         response:
           recipients.accepted.length === 0
             ? 'No SMTP recipients were accepted.'
             : `SMTP rejected ${recipients.rejected.length} recipient(s): ${recipients.rejected.join(', ')}`,
         permanent: allPermanent,
+        reset: true,
         ...(primaryRejection?.code !== undefined ? { code: primaryRejection.code } : {}),
         ...(primaryRejection?.enhancedCode !== undefined
           ? { enhancedCode: primaryRejection.enhancedCode }

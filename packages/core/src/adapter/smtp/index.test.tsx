@@ -912,7 +912,7 @@ describe('sendEmail over SMTP', () => {
     await mock.wait()
 
     expect(receipt).toMatchObject({
-      accepted: [],
+      accepted: ['ok@example.com'],
       errorMessages: ['SMTP rejected 1 recipient(s): bad@example.com'],
       rejected: ['bad@example.com'],
       successful: false,
@@ -958,7 +958,7 @@ describe('sendEmail over SMTP', () => {
     await mock.wait()
 
     expect(receipt).toMatchObject({
-      accepted: [],
+      accepted: ['ok@example.com'],
       errorMessages: ['SMTP rejected 1 recipient(s): busy@example.com'],
       rejected: ['busy@example.com'],
       successful: false,
@@ -1006,7 +1006,7 @@ describe('sendEmail over SMTP', () => {
     await mock1.wait()
 
     expect(receipt1).toMatchObject({
-      accepted: [],
+      accepted: ['ok@example.com'],
       errorMessages: ['SMTP rejected 1 recipient(s): bad@example.com'],
       rejected: ['bad@example.com'],
       successful: false,

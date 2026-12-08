@@ -151,7 +151,7 @@ export type SmtpAuth =
  * Behavior when one or more recipients are rejected during the SMTP `RCPT TO` phase.
  *
  * - `'deliver-accepted'` (default): Proceed with `DATA` for accepted recipients. Rejected recipients are returned in `rejected`.
- * - `'reject-all'`: Send `RSET` and abort the transaction if any recipient is rejected. No email is sent to any recipient, returning a failed receipt.
+ * - `'reject-all'`: Send `RSET` and abort the transaction if any recipient is rejected. No email is sent. The failed receipt keeps every `RCPT TO` 250 on `accepted` and every refusal on `rejected`.
  *
  * @example
  * ```ts
