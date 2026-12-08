@@ -537,9 +537,6 @@ const parameterFits = (headerPrefix: string, parameter: string): boolean => {
   return longest <= FOLDED_TOKEN_OCTETS
 }
 
-// RFC 2231 §3: a parameter with no foldable whitespace is split into
-// filename*0*, filename*1*, ... so each section token fits on a folded line.
-// Only section 0 carries the charset. One Unicode scalar stays in one section.
 const formatContinuedParameter = (attribute: string, filename: string): string => {
   const safeFilename = ensureSafeHeaderValue(filename, 'attachment filename')
   const atoms: string[] = []
