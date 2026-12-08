@@ -55,6 +55,16 @@ describe('buildRawEmailMessage header folding', () => {
     expect(formatted).not.toContain('\n')
   })
 
+  test('sends a subject that contains the encoded-word marker as ordinary text', () => {
+    for (const length of [77, 80, 120, 400]) {
+      const subject = `=?UTF-8?B?${'a'.repeat(length)}`
+      const subjectLine = buildRawEmailMessage(createMessage({ subject }))
+        .raw.split(CRLF)
+        .find((line) => line.startsWith('Subject:'))
+      expect(subjectLine, String(length)).toBe(`Subject: ${subject}`)
+    }
+  })
+
   test('raw MIME builder folds long encoded display names below the RFC 2047 line limit', () => {
     const { raw } = buildRawEmailMessage(
       createMessage({

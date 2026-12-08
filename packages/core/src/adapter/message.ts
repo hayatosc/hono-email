@@ -381,6 +381,12 @@ export const resolveMessageId = (message: EmailMessage): string => {
   return buildMessageId(domain)
 }
 
+const containsEncodedWord = (value: string): boolean => {
+  const start = value.indexOf(ENCODED_WORD_PREFIX)
+  // The marker alone is ordinary text. Only a finished =?UTF-8?B?...?= word uses the 75 octet limit.
+  return start >= 0 && value.indexOf(ENCODED_WORD_SUFFIX, start + ENCODED_WORD_PREFIX.length) >= 0
+}
+
 const isHeaderWhitespace = (character: string | undefined): boolean =>
   character === ' ' || character === '\t'
 
@@ -416,7 +422,7 @@ const appendFoldedHeaderSegment = (
 
   while (true) {
     const line = `${currentPrefix}${remaining}`
-    const lineContainsEncodedWord = line.includes(ENCODED_WORD_PREFIX)
+    const lineContainsEncodedWord = containsEncodedWord(line)
     const lineMaxOctets = lineContainsEncodedWord
       ? MAX_ENCODED_WORD_LINE_OCTETS
       : MAX_HEADER_LINE_OCTETS
@@ -440,8 +446,7 @@ const appendFoldedHeaderSegment = (
 
     const breakIndex = findHeaderBreak(currentPrefix, remaining, MAX_HEADER_LINE_OCTETS)
     const lineAtBreakContainsEncodedWord =
-      breakIndex >= 0 &&
-      `${currentPrefix}${remaining.slice(0, breakIndex)}`.includes(ENCODED_WORD_PREFIX)
+      breakIndex >= 0 && containsEncodedWord(`${currentPrefix}${remaining.slice(0, breakIndex)}`)
 
     if (breakIndex >= 0 && !lineAtBreakContainsEncodedWord) {
       emit(breakIndex)
