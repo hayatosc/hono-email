@@ -67,8 +67,14 @@ const readTraces = (directory: string): Trace[] => {
     if (!isRecord(parsed) || !Array.isArray(parsed.states)) {
       throw new Error(`${name} has no states`)
     }
-    const last = parsed.states.at(-1)
-    if (!isRecord(last)) {
+    let last: Record<string, unknown> | undefined
+    for (const state of parsed.states) {
+      if (!isRecord(state)) {
+        throw new Error(`${name} has a state that is not an object`)
+      }
+      last = state
+    }
+    if (last === undefined) {
       throw new Error(`${name} has no final state`)
     }
     traces.push({
