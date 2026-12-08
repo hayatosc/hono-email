@@ -465,10 +465,20 @@ const markConsumedStreamFailure = (error: unknown): unknown => {
     return error
   }
   if (typeof error === 'object' && error !== null) {
-    Object.defineProperty(error, 'permanent', { configurable: true, enumerable: true, value: true })
-    return error
+    try {
+      Object.defineProperty(error, 'permanent', {
+        configurable: true,
+        enumerable: true,
+        value: true,
+      })
+      return error
+    } catch {
+      // Frozen and non-configurable errors cannot gain a property.
+    }
   }
-  const wrapped = new Error(String(error))
+  const wrapped = new Error(error instanceof Error ? error.message : String(error), {
+    cause: error,
+  })
   Object.defineProperty(wrapped, 'permanent', { enumerable: true, value: true })
   return wrapped
 }

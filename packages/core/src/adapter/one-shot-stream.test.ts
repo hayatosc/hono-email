@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
+import { preserveOneShotStreams, resolveEmailAttachments } from './attachment'
 import { FallbackAdapter } from './fallback'
 import type { EmailAdapter, EmailMessage, SendEmailReceipt } from './index'
 import { ResendAdapter } from './resend'
@@ -113,5 +114,25 @@ describe('one-shot attachment streams', () => {
     }
     expect(next.sends()).toBe(0)
     expect(await next.bytes()).toBe(0)
+  })
+
+  test('a non-extensible error after the stream is read still stops fallback', async () => {
+    const next = backup()
+    const frozen = Object.freeze(new Error('frozen'))
+    const adapter = preserveOneShotStreams({
+      async send(delivered) {
+        await resolveEmailAttachments(delivered.attachments)
+        throw frozen
+      },
+    })
+
+    let thrown: unknown
+    try {
+      await FallbackAdapter([adapter, next.adapter]).send(message(bytes()))
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toMatchObject({ message: 'frozen', permanent: true, cause: frozen })
+    expect(next.sends()).toBe(0)
   })
 })
