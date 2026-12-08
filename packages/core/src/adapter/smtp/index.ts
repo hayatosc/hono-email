@@ -1,3 +1,4 @@
+import { preserveOneShotStreams } from '../attachment'
 import type { EmailAdapter, EmailMessage, SendEmailReceipt } from '../index'
 import { buildRawEmailMessageAsync, resolveEmailEnvelope } from '../message'
 import { EmailValidationError } from '../utils'
@@ -166,7 +167,9 @@ export class SmtpTransport implements EmailAdapter {
       throw new SmtpTransportClosedError()
     }
 
-    const task = this.#send(message, options)
+    const task = preserveOneShotStreams<SmtpSendOptions>({
+      send: (delivered, sendOptions) => this.#send(delivered, sendOptions),
+    }).send(message, options)
     this.#activeSends.add(task)
 
     try {

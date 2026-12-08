@@ -1,7 +1,7 @@
 import { SendEmailCommand } from '@aws-sdk/client-sesv2'
 import type { Attachment, SendEmailCommandInput } from '@aws-sdk/client-sesv2'
 
-import { resolveEmailAttachments } from '../attachment'
+import { preserveOneShotStreams, resolveEmailAttachments } from '../attachment'
 import type { EmailErrorCategory, EmailMessage, SendEmailReceipt } from '../index'
 import { formatEmailAddress, toAddressList, validateEmailHeaders } from '../message'
 import { collectProviderRecipients, failedReceipt } from '../provider'
@@ -106,74 +106,75 @@ const getAwsHttpStatusCode = (error: unknown): number | undefined => {
  * Sends through a caller-owned AWS SDK v3 SESv2Client. The SDK owns authentication,
  * signing, networking, and retries. Reuse the adapter across Lambda invocations.
  */
-export const SesAdapter = (defaults: SesAdapterOptions): SesEmailAdapter => ({
-  async send(message: EmailMessage, options: SesSendOptions = {}): Promise<SendEmailReceipt> {
-    const recipients = collectProviderRecipients(message)
-    if (recipients.length === 0) {
-      return failedReceipt(['Email message must include at least one recipient.'], {
-        category: 'validation',
-        permanent: true,
-      })
-    }
-
-    const signal = options.signal ?? options.abortSignal
-    if (signal?.aborted) {
-      return failedReceipt([getAbortReasonMessage(signal)], {
-        category: 'timeout',
-        permanent: false,
-        rejected: recipients,
-      })
-    }
-
-    try {
-      const input = await buildInput(message, defaults, options)
-      const result = await defaults.client.send(
-        new SendEmailCommand(input),
-        signal === undefined ? undefined : { abortSignal: signal },
-      )
-      if (!result.MessageId) {
-        return failedReceipt(['SES returned no message ID.'], {
-          rejected: recipients,
-          category: 'provider',
-          permanent: false,
+export const SesAdapter = (defaults: SesAdapterOptions): SesEmailAdapter =>
+  preserveOneShotStreams({
+    async send(message: EmailMessage, options: SesSendOptions = {}): Promise<SendEmailReceipt> {
+      const recipients = collectProviderRecipients(message)
+      if (recipients.length === 0) {
+        return failedReceipt(['Email message must include at least one recipient.'], {
+          category: 'validation',
+          permanent: true,
         })
       }
 
-      return {
-        successful: true,
-        messageId: result.MessageId,
-        accepted: recipients,
-        rejected: [],
-        response: `SES accepted email ${result.MessageId}.`,
+      const signal = options.signal ?? options.abortSignal
+      if (signal?.aborted) {
+        return failedReceipt([getAbortReasonMessage(signal)], {
+          category: 'timeout',
+          permanent: false,
+          rejected: recipients,
+        })
       }
-    } catch (error) {
-      const isValidation = isValidationError(error)
 
-      const httpStatus = getAwsHttpStatusCode(error)
+      try {
+        const input = await buildInput(message, defaults, options)
+        const result = await defaults.client.send(
+          new SendEmailCommand(input),
+          signal === undefined ? undefined : { abortSignal: signal },
+        )
+        if (!result.MessageId) {
+          return failedReceipt(['SES returned no message ID.'], {
+            rejected: recipients,
+            category: 'provider',
+            permanent: false,
+          })
+        }
 
-      const category: EmailErrorCategory = isValidation
-        ? 'validation'
-        : httpStatus !== undefined
-          ? 'provider'
-          : isTimeoutError(error)
-            ? 'timeout'
-            : 'connection'
+        return {
+          successful: true,
+          messageId: result.MessageId,
+          accepted: recipients,
+          rejected: [],
+          response: `SES accepted email ${result.MessageId}.`,
+        }
+      } catch (error) {
+        const isValidation = isValidationError(error)
 
-      const permanent = isValidation
-        ? true
-        : httpStatus !== undefined
-          ? isPermanentHttpStatus(httpStatus)
-          : false
+        const httpStatus = getAwsHttpStatusCode(error)
 
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        cause: error,
-        rejected: recipients,
-        category,
-        permanent,
-        ...(httpStatus !== undefined ? { code: httpStatus } : {}),
-      })
-    }
-  },
-})
+        const category: EmailErrorCategory = isValidation
+          ? 'validation'
+          : httpStatus !== undefined
+            ? 'provider'
+            : isTimeoutError(error)
+              ? 'timeout'
+              : 'connection'
+
+        const permanent = isValidation
+          ? true
+          : httpStatus !== undefined
+            ? isPermanentHttpStatus(httpStatus)
+            : false
+
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          cause: error,
+          rejected: recipients,
+          category,
+          permanent,
+          ...(httpStatus !== undefined ? { code: httpStatus } : {}),
+        })
+      }
+    },
+  })
 
 export default SesAdapter

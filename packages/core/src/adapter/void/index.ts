@@ -1,4 +1,4 @@
-import { resolveEmailAttachments } from '../attachment'
+import { preserveOneShotStreams, resolveEmailAttachments } from '../attachment'
 import type {
   EmailAdapter,
   EmailAddress,
@@ -221,54 +221,55 @@ const abortedReceipt = (
       })
     : undefined
 
-export const VoidEmailAdapter = (options: VoidEmailAdapterOptions): EmailAdapter => ({
-  async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-    const recipients = collectProviderRecipients(message)
-    const recipientError = getProviderRecipientError(message, recipients)
-    if (recipientError !== undefined) {
-      return failedReceipt([recipientError], {
-        category: 'validation',
-        permanent: true,
-        rejected: recipients,
-      })
-    }
+export const VoidEmailAdapter = (options: VoidEmailAdapterOptions): EmailAdapter =>
+  preserveOneShotStreams({
+    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
+      const recipients = collectProviderRecipients(message)
+      const recipientError = getProviderRecipientError(message, recipients)
+      if (recipientError !== undefined) {
+        return failedReceipt([recipientError], {
+          category: 'validation',
+          permanent: true,
+          rejected: recipients,
+        })
+      }
 
-    const signal = sendOptions?.signal
-    const abortedBeforePreparation = abortedReceipt(signal, recipients)
-    if (abortedBeforePreparation !== undefined) {
-      return abortedBeforePreparation
-    }
+      const signal = sendOptions?.signal
+      const abortedBeforePreparation = abortedReceipt(signal, recipients)
+      if (abortedBeforePreparation !== undefined) {
+        return abortedBeforePreparation
+      }
 
-    let input: VoidEmailSendInput
-    try {
-      input = await buildInput(message, options.limits)
-    } catch (error) {
-      const classified = classifyFetchError(error)
-      // Promise.all starts every attachment at once, so a later URL failure can
-      // leave an earlier one-shot stream already consumed. Retrying that message
-      // would send the empty stream.
-      const consumedOneShotStream = (message.attachments ?? []).some(
-        (attachment) => attachment.content instanceof ReadableStream,
-      )
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        rejected: recipients,
-        cause: error,
-        ...classified,
-        permanent: consumedOneShotStream || classified.permanent,
-      })
-    }
+      let input: VoidEmailSendInput
+      try {
+        input = await buildInput(message, options.limits)
+      } catch (error) {
+        const classified = classifyFetchError(error)
+        // Promise.all starts every attachment at once, so a later URL failure can
+        // leave an earlier one-shot stream already consumed. Retrying that message
+        // would send the empty stream.
+        const consumedOneShotStream = (message.attachments ?? []).some(
+          (attachment) => attachment.content instanceof ReadableStream,
+        )
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          rejected: recipients,
+          cause: error,
+          ...classified,
+          permanent: consumedOneShotStream || classified.permanent,
+        })
+      }
 
-    const abortedBeforeSubmission = abortedReceipt(signal, recipients)
-    if (abortedBeforeSubmission !== undefined) {
-      return abortedBeforeSubmission
-    }
+      const abortedBeforeSubmission = abortedReceipt(signal, recipients)
+      if (abortedBeforeSubmission !== undefined) {
+        return abortedBeforeSubmission
+      }
 
-    try {
-      return toReceipt(await options.sendEmail(input), recipients)
-    } catch (error) {
-      return unknownOutcome(error instanceof Error ? error.message : String(error), error)
-    }
-  },
-})
+      try {
+        return toReceipt(await options.sendEmail(input), recipients)
+      } catch (error) {
+        return unknownOutcome(error instanceof Error ? error.message : String(error), error)
+      }
+    },
+  })
 
 export default VoidEmailAdapter

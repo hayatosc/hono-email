@@ -1,9 +1,13 @@
 import type {
+  EmailAdapter,
   EmailAttachment,
   EmailAttachmentDisposition,
   EmailAttachmentEncoding,
   EmailAttachmentLimits,
   EmailHeaders,
+  EmailMessage,
+  EmailSendOptions,
+  SendEmailReceipt,
 } from '../email'
 import {
   EmailValidationError,
@@ -162,12 +166,16 @@ const parseDataUri = (value: string): AttachmentContentSource | undefined => {
   }
 }
 
+const consumedOneShotStreams = new WeakSet()
+
 const readReadableStream = async (
-  stream: ReadableStream<unknown>,
+  stream: ReadableStream,
   attachment: EmailAttachment,
   limit: number | undefined,
 ): Promise<Uint8Array> => {
   const reader = stream.getReader()
+  // releaseLock() after a finished read lets a later reader observe an empty stream.
+  consumedOneShotStreams.add(stream)
   const chunks: Uint8Array[] = []
   let totalLength = 0
 
@@ -429,3 +437,65 @@ export const inlineCidImagesAsDataUrls = async (
   }
   return output
 }
+
+const oneShotAttachmentConsumed = (attachments: EmailAttachment[] | undefined): boolean =>
+  (attachments ?? []).some(
+    (attachment) =>
+      attachment.content instanceof ReadableStream &&
+      consumedOneShotStreams.has(attachment.content),
+  )
+
+const sealConsumedStreamReceipt = (
+  attachments: EmailAttachment[] | undefined,
+  receipt: SendEmailReceipt,
+): SendEmailReceipt => {
+  if (receipt.successful || receipt.permanent === true || !oneShotAttachmentConsumed(attachments)) {
+    return receipt
+  }
+  return { ...receipt, permanent: true }
+}
+
+const markConsumedStreamFailure = (error: unknown): unknown => {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'permanent' in error &&
+    error.permanent === true
+  ) {
+    return error
+  }
+  if (typeof error === 'object' && error !== null) {
+    Object.defineProperty(error, 'permanent', { configurable: true, enumerable: true, value: true })
+    return error
+  }
+  const wrapped = new Error(String(error))
+  Object.defineProperty(wrapped, 'permanent', { enumerable: true, value: true })
+  return wrapped
+}
+
+/**
+ * After a one-shot attachment stream has been read, the same message must not be submitted again.
+ * `releaseLock()` leaves the stream closed, so a fallback adapter would send an empty file.
+ * An aborted caller is left unchanged: fallback already stops on the signal.
+ */
+export const preserveOneShotStreams = <TOptions extends EmailSendOptions>(
+  adapter: EmailAdapter<TOptions>,
+): EmailAdapter<TOptions> => ({
+  async send(message: EmailMessage, sendOptions?: TOptions): Promise<SendEmailReceipt> {
+    try {
+      const receipt = await adapter.send(message, sendOptions)
+      if (sendOptions?.signal?.aborted === true) {
+        return receipt
+      }
+      return sealConsumedStreamReceipt(message.attachments, receipt)
+    } catch (error) {
+      if (
+        sendOptions?.signal?.aborted === true ||
+        !oneShotAttachmentConsumed(message.attachments)
+      ) {
+        throw error
+      }
+      throw markConsumedStreamFailure(error)
+    }
+  },
+})

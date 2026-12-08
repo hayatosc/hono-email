@@ -1,4 +1,8 @@
-import { encodeAttachmentContentBase64, resolveEmailAttachments } from '../attachment'
+import {
+  encodeAttachmentContentBase64,
+  preserveOneShotStreams,
+  resolveEmailAttachments,
+} from '../attachment'
 import type {
   EmailAdapter,
   EmailAddress,
@@ -219,95 +223,96 @@ const buildPayload = async (
  * const adapter = PostmarkAdapter({ serverToken: process.env.POSTMARK_SERVER_TOKEN! })
  * ```
  */
-export const PostmarkAdapter = (options: PostmarkAdapterOptions): EmailAdapter => ({
-  async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-    const recipients = collectRecipients(message)
-    const recipientError = getProviderRecipientError(message, recipients)
-    if (recipientError !== undefined) {
-      return failedReceipt([recipientError], {
-        category: 'validation',
-        permanent: true,
-      })
-    }
-
-    if (sendOptions?.signal?.aborted) {
-      return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
-        category: 'timeout',
-        permanent: false,
-        rejected: recipients,
-      })
-    }
-
-    let payload: PostmarkPayload
-    try {
-      payload = await buildPayload(message, options)
-    } catch (error) {
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        cause: error,
-        rejected: recipients,
-        ...classifyFetchError(error),
-      })
-    }
-
-    try {
-      const fetchImplementation = resolveAdapterFetch(options.fetch, 'PostmarkAdapter')
-      const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-      validateApiBaseUrl(apiBaseUrl, 'Postmark')
-      const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
-      const signal = sendOptions?.signal
-      const response = await fetchWithTimeoutAndRetry(
-        fetchImplementation,
-        `${apiBaseUrl.replace(/\/$/u, '')}/email`,
-        {
-          body: JSON.stringify(payload),
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
-            'X-Postmark-Server-Token': options.serverToken,
-          },
-          method: 'POST',
-          ...(signal !== undefined ? { signal } : {}),
-        },
-        {
-          ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
-          ...(retry !== undefined ? { retry } : {}),
-        },
-      )
-      const body = await readResponseBody(response)
-      const data = parseJsonBody(body)
-
-      if (!response.ok || !isPostmarkSuccessResponse(data)) {
-        // ErrorCode other than 0 is Postmark's rejection. A 2xx body without that field does not say
-        // whether the message was accepted.
-        const explicitError =
-          isRecord(data) && typeof data.ErrorCode === 'number' && data.ErrorCode !== 0
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-        return failedReceipt([asErrorMessage(data, response, body)], {
-          category: 'provider',
-          code: response.status,
-          permanent: isPermanentProviderFailure(response.status, response.ok && !explicitError),
-          rejected: recipients,
-          response: body,
-          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+export const PostmarkAdapter = (options: PostmarkAdapterOptions): EmailAdapter =>
+  preserveOneShotStreams({
+    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
+      const recipients = collectRecipients(message)
+      const recipientError = getProviderRecipientError(message, recipients)
+      if (recipientError !== undefined) {
+        return failedReceipt([recipientError], {
+          category: 'validation',
+          permanent: true,
         })
       }
 
-      return {
-        successful: true,
-        accepted: recipients,
-        messageId: data.MessageID,
-        rejected: [],
-        response: data.Message,
+      if (sendOptions?.signal?.aborted) {
+        return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
+          category: 'timeout',
+          permanent: false,
+          rejected: recipients,
+        })
       }
-    } catch (error) {
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        cause: error,
-        rejected: recipients,
-        ...classifyFetchError(error),
-      })
-    }
-  },
-})
+
+      let payload: PostmarkPayload
+      try {
+        payload = await buildPayload(message, options)
+      } catch (error) {
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          cause: error,
+          rejected: recipients,
+          ...classifyFetchError(error),
+        })
+      }
+
+      try {
+        const fetchImplementation = resolveAdapterFetch(options.fetch, 'PostmarkAdapter')
+        const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
+        validateApiBaseUrl(apiBaseUrl, 'Postmark')
+        const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
+        const signal = sendOptions?.signal
+        const response = await fetchWithTimeoutAndRetry(
+          fetchImplementation,
+          `${apiBaseUrl.replace(/\/$/u, '')}/email`,
+          {
+            body: JSON.stringify(payload),
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
+              'X-Postmark-Server-Token': options.serverToken,
+            },
+            method: 'POST',
+            ...(signal !== undefined ? { signal } : {}),
+          },
+          {
+            ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+            ...(retry !== undefined ? { retry } : {}),
+          },
+        )
+        const body = await readResponseBody(response)
+        const data = parseJsonBody(body)
+
+        if (!response.ok || !isPostmarkSuccessResponse(data)) {
+          // ErrorCode other than 0 is Postmark's rejection. A 2xx body without that field does not say
+          // whether the message was accepted.
+          const explicitError =
+            isRecord(data) && typeof data.ErrorCode === 'number' && data.ErrorCode !== 0
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
+          return failedReceipt([asErrorMessage(data, response, body)], {
+            category: 'provider',
+            code: response.status,
+            permanent: isPermanentProviderFailure(response.status, response.ok && !explicitError),
+            rejected: recipients,
+            response: body,
+            ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          })
+        }
+
+        return {
+          successful: true,
+          accepted: recipients,
+          messageId: data.MessageID,
+          rejected: [],
+          response: data.Message,
+        }
+      } catch (error) {
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          cause: error,
+          rejected: recipients,
+          ...classifyFetchError(error),
+        })
+      }
+    },
+  })
 
 export default PostmarkAdapter
