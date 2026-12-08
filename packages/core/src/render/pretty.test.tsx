@@ -32,4 +32,10 @@ describe('render pretty output', () => {
 
     expect(prettyPrintHtml(conditional)).toBe(conditional)
   })
+
+  test('does not split a quoted > < sequence into tags', () => {
+    const html = '<p title="a><b"><span>Hi</span></p>'
+
+    expect(prettyPrintHtml(html)).toBe('<p title="a><b">\n  <span>Hi</span>\n</p>')
+  })
 })

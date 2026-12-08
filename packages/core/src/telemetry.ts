@@ -1,5 +1,5 @@
-import { toAddressList } from './adapter/message'
-import type { EmailAddress, EmailMessage, FailedSendReceipt, SuccessfulSendReceipt } from './email'
+import { addressToPath, toAddressList } from './adapter/message'
+import type { EmailMessage, FailedSendReceipt, SuccessfulSendReceipt } from './email'
 
 /**
  * Event payload emitted when an email is successfully sent.
@@ -131,21 +131,6 @@ export async function publishDiagnostics(event: MailEvent): Promise<void> {
 }
 
 /**
- * Extracts a clean email address path from an EmailAddress value.
- */
-const toAddressPath = (address: EmailAddress): string => {
-  if (typeof address === 'string') {
-    const trimmed = address.trim()
-    const lastAngle = trimmed.lastIndexOf('<')
-    if (trimmed.endsWith('>') && lastAngle >= 0) {
-      return trimmed.slice(lastAngle + 1, -1).trim()
-    }
-    return trimmed
-  }
-  return address.address
-}
-
-/**
  * Extracts all unique recipient address strings from an EmailMessage.
  *
  * @param message - The rendered email message.
@@ -158,7 +143,7 @@ export function extractMessageRecipients(message: EmailMessage): string[] {
     ...toAddressList(envelope?.cc ?? message.cc),
     ...toAddressList(envelope?.bcc ?? message.bcc),
   ]
-  return [...new Set(addresses.map(toAddressPath))]
+  return [...new Set(addresses.map(addressToPath))]
 }
 
 async function runHook<T>(

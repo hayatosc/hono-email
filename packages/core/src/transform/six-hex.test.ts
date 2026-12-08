@@ -37,6 +37,14 @@ describe('ensureSixHex', () => {
     expect(ensureSixHex('<style>.a{color:#abc}</style>')).toBe('<style>.a{color:#aabbcc}</style>')
   })
 
+  test('does not expand hex inside a quoted style tag', () => {
+    expect(
+      ensureSixHex(
+        '<div title="a><style>x{color:#abc}</style>">Keep</div><style>a{color:#def}</style>',
+      ),
+    ).toBe('<div title="a><style>x{color:#abc}</style>">Keep</div><style>a{color:#ddeeff}</style>')
+  })
+
   test('expands declaration values without changing id selectors', () => {
     expect(
       ensureSixHex(
@@ -49,6 +57,22 @@ describe('ensureSixHex', () => {
 
   test('does not touch non-css hex such as anchors', () => {
     expect(ensureSixHex('<a href="#abc">Jump</a>')).toBe('<a href="#abc">Jump</a>')
+  })
+
+  test('expands hex inside an Outlook conditional payload', () => {
+    expect(ensureSixHex('<!--[if mso]><p style="color:#abc">Hi</p><![endif]-->')).toBe(
+      '<!--[if mso]><p style="color:#aabbcc">Hi</p><![endif]-->',
+    )
+    expect(ensureSixHex('<!--[if mso]><style>.a{color:#abc}</style><![endif]-->')).toBe(
+      '<!--[if mso]><style>.a{color:#aabbcc}</style><![endif]-->',
+    )
+  })
+
+  test('leaves ordinary comments and quoted conditionals unchanged', () => {
+    const comment = '<!-- color:#abc -->'
+    expect(ensureSixHex(comment)).toBe(comment)
+    const quoted = '<div title="<!--[if mso]><style>.a{color:#abc}</style><![endif]-->">Keep</div>'
+    expect(ensureSixHex(quoted)).toBe(quoted)
   })
 
   test('expands hex across the whole style block when CSS parsing fails', () => {

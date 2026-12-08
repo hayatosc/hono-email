@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { throwingRejection, rejection } from '../../../../../test-utils/promise'
 import { openSmtpSession, runSmtpSession, SmtpResponseBufferLimitError } from './protocol'
-import type { SmtpSessionOptions, SmtpSendOptions } from './protocol'
+import type { SmtpSendOptions, SmtpSendResult, SmtpSessionOptions } from './protocol'
 import type { SmtpSocket } from './types'
 
 const CRLF = '\r\n'
@@ -728,5 +728,93 @@ describe('runSmtpSession', () => {
       await throwingRejection(runSmtpSession(socket, { ...baseOptions, ...sendOptions })),
     ).toThrow('Unexpected SMTP greeting')
     await wait()
+  })
+})
+
+const RCPT_REPLY_CODES = [250, 450, 451, 452, 550, 551, 553] as const
+
+const rcptReplySequences = (recipientCount: number): number[][] => {
+  let sequences: number[][] = [[]]
+  for (let length = 0; length < recipientCount; length += 1) {
+    sequences = sequences.flatMap((sequence) => RCPT_REPLY_CODES.map((code) => [...sequence, code]))
+  }
+  return sequences.filter((sequence) => sequence.length > 0)
+}
+
+const rejectionCodes = (codes: readonly number[]): number[] => codes.filter((code) => code !== 250)
+
+const sendRcptSequence = async (
+  codes: readonly number[],
+  recipientRejectionPolicy?: 'reject-all',
+): Promise<SmtpSendResult> => {
+  const recipients = codes.map((_, index) => `r${index}@example.com`)
+  const { socket, wait } = createMockSocket(async (server) => {
+    await server.writeResponse('220 ready\r\n')
+    await server.readLine()
+    await server.writeResponse('250 ok\r\n')
+    await server.readLine()
+    await server.writeResponse('250 ok\r\n')
+    for (const code of codes) {
+      await server.readLine()
+      await server.writeResponse(`${code} reply\r\n`)
+    }
+    if (codes.some((code) => code !== 250)) {
+      await server.readLine()
+      await server.writeResponse('250 reset\r\n')
+    } else {
+      await server.readLine()
+      await server.writeResponse('354 continue\r\n')
+      await server.readData()
+      await server.writeResponse('250 queued\r\n')
+    }
+    await server.readLine()
+    await server.writeResponse('221 bye\r\n')
+  })
+
+  const session = await openSmtpSession(socket, baseOptions)
+  try {
+    return await session.send({
+      ...sendOptions,
+      recipients,
+      ...(recipientRejectionPolicy !== undefined ? { recipientRejectionPolicy } : {}),
+    })
+  } finally {
+    await session.close()
+    await wait()
+  }
+}
+
+describe('RCPT permanence', () => {
+  test('reports 450 then 550 as transient with the 4xx code', async () => {
+    const result = await sendRcptSequence([450, 550])
+
+    expect(result.permanent).toBe(false)
+    expect(result.code).toBe(450)
+  })
+
+  test('classifies every 1–3 recipient reply sequence', async () => {
+    const sequences = [1, 2, 3].flatMap((count) => rcptReplySequences(count))
+    expect(sequences).toHaveLength(7 + 49 + 343)
+
+    for (const codes of sequences) {
+      const rejections = rejectionCodes(codes)
+      const permanent =
+        rejections.length > 0 && rejections.every((code) => code >= 500 && code < 600)
+      const result = await sendRcptSequence(codes, 'reject-all')
+      const label = codes.join(',')
+
+      expect(result.permanent === true, label).toBe(permanent)
+      if (rejections.some((code) => code < 500) && rejections.some((code) => code >= 500)) {
+        expect(result.permanent, label).toBe(false)
+      }
+      if (rejections.length === 0) {
+        expect(result.code, label).toBeUndefined()
+        continue
+      }
+      const reported = permanent
+        ? rejections.find((code) => code >= 500 && code < 600)
+        : rejections.find((code) => code >= 400 && code < 500)
+      expect(result.code, label).toBe(reported)
+    }
   })
 })

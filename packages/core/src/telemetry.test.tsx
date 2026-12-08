@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import dc from 'node:diagnostics_channel'
 
 import { throwingRejection } from '../../../test-utils/promise'
+import { EmailValidationError } from './adapter/utils'
 import type {
   EmailAdapter,
   EmailMessage,
@@ -102,6 +103,17 @@ describe('extractMessageRecipients', () => {
       'visible-cc@example.com',
       'visible-bcc@example.com',
     ])
+  })
+
+  test('normalizes display names and IDNA the same way as addressToPath', () => {
+    const message: EmailMessage = {
+      from: 'sender@example.com',
+      to: 'Ada Lovelace <ada@日本.jp>',
+      subject: 'Test',
+      html: '<p>Hi</p>',
+      text: 'Hi',
+    }
+    expect(extractMessageRecipients(message)).toEqual(['ada@xn--wgv71a.jp'])
   })
 })
 
@@ -298,6 +310,26 @@ describe('telemetry hooks with sendEmail', () => {
 
     expect(generalEvents).toHaveLength(1)
     expect(generalEvents[0]).toBe(failed)
+  })
+
+  test('throws EmailValidationError when a recipient is not a valid address', async () => {
+    const rejection = await throwingRejection(
+      sendEmail({
+        adapter: new MockSuccessAdapter(),
+        from: 'sender@example.com',
+        to: 'not an address',
+        subject: 'Still sent',
+        jsx: (
+          <Html>
+            <Body>
+              <Text>Hi</Text>
+            </Body>
+          </Html>
+        ),
+      }),
+    )
+
+    expect(rejection).toThrow(EmailValidationError)
   })
 
   test('invokes onFailed and rethrows when adapter throws an error', async () => {

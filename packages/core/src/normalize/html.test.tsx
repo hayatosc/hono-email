@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 
 import { Body, Head, Html, Preview, render } from '../index'
+import { normalizeHtml } from './html'
+
+describe('semantic tag rewrite', () => {
+  test('rewrites semantic tags and leaves quoted markup alone', () => {
+    expect(
+      normalizeHtml(
+        '<p title="<section>">Keep</p><section>Body</section><style>.x{content:"<header>"}</style>',
+      ),
+    ).toBe('<p title="<section>">Keep</p><div>Body</div><style>.x{content:"<header>"}</style>')
+  })
+})
 
 describe('document semantics', () => {
   test('moves Preview content to the top of the body', async () => {

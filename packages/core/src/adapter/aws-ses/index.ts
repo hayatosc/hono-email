@@ -9,6 +9,7 @@ import {
   EmailValidationError,
   getAbortReasonMessage,
   isPermanentHttpStatus,
+  isTimeoutError,
   isValidationError,
 } from '../utils'
 import type { SesAdapterOptions, SesEmailAdapter, SesSendOptions } from './types'
@@ -154,8 +155,7 @@ export const SesAdapter = (defaults: SesAdapterOptions): SesEmailAdapter => ({
         ? 'validation'
         : httpStatus !== undefined
           ? 'provider'
-          : error instanceof Error &&
-              (error.name === 'AbortError' || /timed out/i.test(error.message))
+          : isTimeoutError(error)
             ? 'timeout'
             : 'connection'
 

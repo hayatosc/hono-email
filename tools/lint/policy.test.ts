@@ -47,6 +47,127 @@ test('Oxlint reports source narration and chained assertions', () =>
     expect(output).not.toContain('fixture.ts:4:')
   }))
 
+test('no-error-message-match rejects the historical validation catalog and copied timeout checks', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(
+      join(cwd, '.oxlintrc.json'),
+      JSON.stringify({
+        jsPlugins: [join(root, 'tools/lint/plugin.mjs')],
+        rules: { 'hono-email/no-error-message-match': 'error' },
+      }),
+    )
+    await Bun.write(
+      join(cwd, 'historical.ts'),
+      [
+        'export const oldCatalog = (error: Error): boolean => {',
+        '  const message = error.message',
+        '  return (',
+        '    /must not contain/i.test(message) ||',
+        '    /exceeds (maximum size|maxAttachmentSize)/i.test(message)',
+        '  )',
+        '}',
+        '',
+        'export const duplicateTimeout = (error: Error): boolean => /timed out/i.test(error.message)',
+        '',
+        'export const byName = (error: Error): boolean => error.name === "AbortError"',
+      ].join('\n'),
+    )
+    const { mkdir } = await import('node:fs/promises')
+    const classifier = 'packages/core/src/adapter/utils.ts'
+    await mkdir(join(cwd, 'packages/core/src/adapter'), { recursive: true })
+    await mkdir(join(cwd, 'other/adapter'), { recursive: true })
+    await Bun.write(
+      join(cwd, classifier),
+      [
+        'export const allowed = (error: Error): boolean =>',
+        '  /^Invalid URL/i.test(error.message) ||',
+        '  /timed out/i.test(error.message) ||',
+        '  /ByteString/i.test(error.message) ||',
+        '  /^Header [\'"].+[\'"] has invalid value/i.test(error.message)',
+        '',
+        'export const catalog = (error: Error): boolean => /must not contain/i.test(error.message)',
+      ].join('\n'),
+    )
+    await Bun.write(
+      join(cwd, 'other/adapter/utils.ts'),
+      'export const sneaky = (error: Error): boolean => /timed out/i.test(error.message)\n',
+    )
+    await Bun.write(
+      join(cwd, 'bypass.ts'),
+      [
+        'export const byIncludes = (error: Error): boolean => error.message.includes("timed out")',
+        'export const byMatch = (error: Error): boolean => error.message.match(/timed out/i) !== null',
+        'export const bySearch = (error: Error): boolean => error.message.search(/timed out/i) >= 0',
+        'export const byIndex = (error: Error): boolean => error.message.indexOf("timed out") >= 0',
+        'export const byOptional = (error: Error): boolean => /timed out/i.test(error?.message)',
+        'export const byDestructure = (error: Error): boolean => {',
+        '  const { message } = error',
+        '  return /must not contain/i.test(message)',
+        '}',
+        'export const byRegExp = (error: Error): boolean => new RegExp("timed out", "i").test(error.message)',
+        'export const byExec = (error: Error): boolean => /timed out/i.exec(error.message) !== null',
+      ].join('\n'),
+    )
+    const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
+    const output = result.stdout.toString()
+    expect(result.exitCode).toBe(1)
+    expect(output).toContain('historical.ts:4:')
+    expect(output).toContain('historical.ts:5:')
+    expect(output).toContain('historical.ts:9:')
+    expect(output).toContain(`${classifier}:7:`)
+    expect(output).toContain('other/adapter/utils.ts:1:')
+    expect(output).toContain('bypass.ts:1:')
+    expect(output).toContain('bypass.ts:2:')
+    expect(output).toContain('bypass.ts:3:')
+    expect(output).toContain('bypass.ts:4:')
+    expect(output).toContain('bypass.ts:5:')
+    expect(output).toContain('bypass.ts:8:')
+    expect(output).toContain('bypass.ts:10:')
+    expect(output).toContain('bypass.ts:11:')
+    expect(output).not.toContain('historical.ts:11:')
+    expect(output).not.toContain(`${classifier}:2:`)
+    expect(output).not.toContain(`${classifier}:3:`)
+    expect(output).not.toContain(`${classifier}:4:`)
+    expect(output).not.toContain(`${classifier}:5:`)
+    expect(output).toContain('Throw EmailValidationError')
+  }))
+
+test('no-private-address-parser rejects the telemetry angle-bracket scan', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(
+      join(cwd, '.oxlintrc.json'),
+      JSON.stringify({
+        jsPlugins: [join(root, 'tools/lint/plugin.mjs')],
+        rules: { 'hono-email/no-private-address-parser': 'error' },
+      }),
+    )
+    await Bun.write(
+      join(cwd, 'telemetry.ts'),
+      [
+        'const toAddressPath = (address: string): string => {',
+        '  const trimmed = address.trim()',
+        '  const lastAngle = trimmed.lastIndexOf("<")',
+        '  if (trimmed.endsWith(">") && lastAngle >= 0) return trimmed.slice(lastAngle + 1, -1).trim()',
+        '  return trimmed',
+        '}',
+        'export const recipients = (envelopeTo: string | undefined, to: string): string =>',
+        '  toAddressPath(envelopeTo ?? to)',
+      ].join('\n'),
+    )
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(join(cwd, 'adapter'), { recursive: true })
+    await Bun.write(
+      join(cwd, 'adapter/message.ts'),
+      'export const parse = (value: string): number => value.lastIndexOf("<")\n',
+    )
+    const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
+    const output = result.stdout.toString()
+    expect(result.exitCode).toBe(1)
+    expect(output).toContain('telemetry.ts:3:')
+    expect(output).not.toContain('adapter/message.ts:')
+    expect(output).toContain('addressToPath')
+  }))
+
 test('Oxlint reports disable directives even when they target the reporting rule', () =>
   withFixture(async (cwd) => {
     const rule = 'hono-email/no-inline-suppressions'
@@ -236,6 +357,48 @@ test('repo invariants report corrupt package.json instead of throwing', () =>
     expect(result.exitCode).toBe(1)
     expect(result.stderr.toString()).toContain('package.json is not valid JSON')
     expect(result.stderr.toString()).toContain('Fix the file so lint can check its pins.')
+  }))
+
+test('no-html-tag-scan rejects the historical tag scans', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(
+      join(cwd, '.oxlintrc.json'),
+      JSON.stringify({
+        jsPlugins: [join(root, 'tools/lint/plugin.mjs')],
+        rules: { 'hono-email/no-html-tag-scan': 'error' },
+      }),
+    )
+    await Bun.write(
+      join(cwd, 'historical.ts'),
+      [
+        'export const pretty = (html: string) => html.replace(/></g, ">\\n<")',
+        'export const head = /<\\/head>/i',
+        'export const block = /(<style\\b[^>]*>)([\\s\\S]*?)(<\\/style>)/gi',
+        'export const closeAt = (html: string) => html.indexOf("</style>")',
+        'export const attribute = /\\bstyle=/',
+        'export const open = /<style>/',
+        'export const constructed = RegExp("</span>", "i")',
+        'export const allocated = new RegExp("</span>", "i")',
+        '',
+      ].join('\n'),
+    )
+    await Bun.write(
+      join(cwd, 'html-tokenizer.ts'),
+      'export const scan = (html: string) => html.indexOf("</", 0)\n',
+    )
+    const result = Bun.spawnSync([oxlint, '--format', 'unix', '.'], { cwd })
+    const output = result.stdout.toString()
+    expect(result.exitCode).toBe(1)
+    expect(output).toContain('historical.ts:1:')
+    expect(output).toContain('historical.ts:2:')
+    expect(output).toContain('historical.ts:3:')
+    expect(output).toContain('historical.ts:4:')
+    expect(output).toContain('historical.ts:6:')
+    expect(output).toContain('historical.ts:7:')
+    expect(output).toContain('historical.ts:8:')
+    expect(output).toContain('tokenizeHtml from packages/core/src/html-tokenizer.ts')
+    expect(output).not.toContain('historical.ts:5:')
+    expect(output).not.toContain('html-tokenizer.ts:')
   }))
 
 test('repo invariants reject a nested packageManager that drifts from mise.toml', () =>

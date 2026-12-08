@@ -152,3 +152,34 @@ jobs:
       - name: Runtime Test (AWS SES)
         if: steps.filter.outputs.aws-ses == 'true'
         run: bun run test:runtime:aws-ses
+
+  quint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Check the SMTP pool model
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          quint typecheck tools/formal/smtp-pool/pool.qnt
+          quint test tools/formal/smtp-pool/pool.qnt --main pool
+          quint run tools/formal/smtp-pool/pool.qnt --main pool --backend rust --max-samples 200 --max-steps 30 --seed 1
+          set +e
+          quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_abort --backend rust --max-samples 200 --max-steps 40 --seed 1 --invariant exclusiveUse
+          abort_status=$?
+          quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_presend --backend rust --max-samples 200 --max-steps 40 --seed 1 --invariant presendKeepsConnection
+          presend_status=$?
+          set -e
+          if [ "$abort_status" -ne 1 ]; then
+            echo "expected the aborted-open leak to violate exclusiveUse (exit 1), got $abort_status"
+            exit 1
+          fi
+          if [ "$presend_status" -ne 1 ]; then
+            echo "expected a pre-send discard to violate presendKeepsConnection (exit 1), got $presend_status"
+            exit 1
+          fi

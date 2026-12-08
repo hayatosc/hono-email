@@ -56,6 +56,21 @@ describe('relocateHeadStyles fallbacks', () => {
     expect(result).toBe(`<head>${styleTag}</head>`)
   })
 
+  test('does not treat a quoted </head> as the head close', () => {
+    const html = `<div title="</head>"><style data-hono-email-head="true">p{color:red}</style><head></head>`
+
+    expect(relocateHeadStyles(html)).toBe(
+      '<div title="</head>"><head><style data-hono-email-head="true">p{color:red}</style></head>',
+    )
+  })
+
+  test('leaves an unclosed generated style where it is', () => {
+    const html =
+      '<html><head></head><body><p>Visible</p><style data-hono-email-head="true">p{color:red}</body></html>'
+
+    expect(relocateHeadStyles(html)).toBe(html)
+  })
+
   test('relocates multiple style tags', () => {
     const second = '<style data-hono-email-head="true">h1{font-size:20px}</style>'
     const result = relocateHeadStyles(`<html>${styleTag}${second}<body>hi</body></html>`)

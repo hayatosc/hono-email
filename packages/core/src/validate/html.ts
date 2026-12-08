@@ -1,4 +1,5 @@
 import { collectCssDeclarations } from '../css/csstree'
+import { rawTextElement, tokenizeHtml } from '../html-tokenizer'
 import { ALWAYS_BLOCKED_TAGS, EMAIL_CLIENT_NAMES, type EmailClient } from './caniemail'
 import { clientData, tables } from './caniemail-data'
 import {
@@ -32,7 +33,6 @@ const CSS_COMMENT_PATTERN = /\/\*[\s\S]*?\*\//g
 const IMPORTANT_PATTERN = /\s*!important\b/gi
 const CSS_DECLARATION_PATTERN = /([a-z0-9-]+)\s*:\s*([^;}{]+)/gi
 const CSS_URL_PATTERN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi
-const HEAD_CLOSE_PATTERN = /<\/head\s*>/i
 const DANGEROUS_URL_SCHEMES = new Set(['data', 'file', 'javascript', 'vbscript'])
 const DANGEROUS_CSS_URL_SCHEMES = new Set(['file', 'javascript', 'vbscript'])
 
@@ -298,9 +298,29 @@ const validateImages = (openingTags: OpeningTag[], warnings: Set<string>): void 
   }
 }
 
+const headCloseStart = (html: string): number | undefined => {
+  for (const token of tokenizeHtml(html)) {
+    if (token.type === 'tag' && token.closing && token.name === 'head') return token.start
+  }
+  return undefined
+}
+
+const styleContentByStart = (html: string): Map<number, string> => {
+  const contents = new Map<number, string>()
+  const tokens = [...tokenizeHtml(html)]
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    if (token?.type !== 'tag' || token.name !== 'style' || token.closing) continue
+    const element = rawTextElement(tokens, index)
+    contents.set(token.start, element.text)
+    index = element.closeIndex
+  }
+  return contents
+}
+
 const validateStylePlacement = (html: string, openingTags: OpeningTag[]): void => {
   const headOpen = openingTags.find((tag) => tag.name === 'head')
-  const headClose = html.match(HEAD_CLOSE_PATTERN)
+  const headCloseIndex = headCloseStart(html)
 
   for (const tag of openingTags) {
     if (tag.name !== 'style') {
@@ -309,10 +329,9 @@ const validateStylePlacement = (html: string, openingTags: OpeningTag[]): void =
 
     if (
       !headOpen ||
-      !headClose ||
-      headClose.index === undefined ||
+      headCloseIndex === undefined ||
       tag.index < headOpen.index ||
-      tag.index > headClose.index
+      tag.index > headCloseIndex
     ) {
       throw new Error(
         'The <style> tag must be placed inside <Head> in HTML email strict mode. Move shared CSS into <Head>, or use inline style props for element-level styling.',
@@ -344,19 +363,12 @@ const validateStylesheetLinks = (openingTags: OpeningTag[]): void => {
 
 const collectStyleTagContents = (html: string, openingTags: OpeningTag[]): string[] => {
   const contents: string[] = []
-  const lowerHtml = html.toLowerCase()
+  const styleContents = styleContentByStart(html)
 
   for (const tag of openingTags) {
-    if (tag.name !== 'style') {
-      continue
-    }
-
-    const closeIndex = lowerHtml.indexOf('</style>', tag.endIndex)
-    if (closeIndex < 0) {
-      continue
-    }
-
-    contents.push(html.slice(tag.endIndex, closeIndex))
+    if (tag.name !== 'style') continue
+    const content = styleContents.get(tag.index)
+    if (content !== undefined) contents.push(content)
   }
 
   return contents
@@ -537,7 +549,7 @@ const validateStyleTags = (
   warnings: Set<string>,
   warningClients: EmailClient[],
 ): void => {
-  const lowerHtml = html.toLowerCase()
+  const styleContents = styleContentByStart(html)
 
   for (const tag of openingTags) {
     if (tag.name !== 'style') {
@@ -548,8 +560,7 @@ const validateStyleTags = (
     const isHonoEmailHead = tag.attributes.get('data-hono-email-head') === 'true'
 
     if (id !== 'hono-css' && !isHonoEmailHead) {
-      const closeIndex = lowerHtml.indexOf('</style>', tag.endIndex)
-      const tagContent = closeIndex >= 0 ? html.slice(tag.endIndex, closeIndex) : ''
+      const tagContent = styleContents.get(tag.index) ?? ''
 
       const hasAllowedProperty =
         /font-family\s*:/i.test(tagContent) || /supported-color-schemes\s*:/i.test(tagContent)

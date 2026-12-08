@@ -127,6 +127,29 @@ const findRawTextClose = (html: string, start: number, name: string): HtmlTagTok
   return null
 }
 
+export const rawTextElement = (
+  tokens: readonly HtmlToken[],
+  openIndex: number,
+): { text: string; closeIndex: number } => {
+  const open = tokens[openIndex]
+  if (open?.type !== 'tag' || open.closing) return { text: '', closeIndex: openIndex }
+
+  const next = tokens[openIndex + 1]
+  if (next?.type === 'text') {
+    const close = tokens[openIndex + 2]
+    if (close?.type === 'tag' && close.closing && close.name === open.name) {
+      return { text: next.raw, closeIndex: openIndex + 2 }
+    }
+    return { text: next.raw, closeIndex: openIndex + 1 }
+  }
+
+  if (next?.type === 'tag' && next.closing && next.name === open.name) {
+    return { text: '', closeIndex: openIndex + 1 }
+  }
+
+  return { text: '', closeIndex: openIndex }
+}
+
 /**
  * Scans source boundaries without building or repairing a DOM or decoding entities.
  * `raw` is always `html.slice(start, end)`; offsets are UTF-16 indices with an

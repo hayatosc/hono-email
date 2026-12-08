@@ -67,3 +67,11 @@ Individual commands for quick checks:
 Keep comments for non-obvious constraints or invariants, not for restating code or narrating changes. Fix lint and type errors rather than suppressing them. Documented `@ts-expect-error` directives in `.type-test.ts` files are for negative type tests only.
 
 When changing runtime behavior, update/add colocated tests next to the source file and keep README examples aligned with exported entry points.
+
+## Rules
+
+| Rule                                                                                                        | Enforced by                            |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Scan HTML tags with `tokenizeHtml`                                                                          | `hono-email/no-html-tag-scan`          |
+| Classify foreign errors in `adapter/utils.ts`; throw `EmailValidationError` for errors this package creates | `hono-email/no-error-message-match`    |
+| Parse recipient paths in `packages/core/src` with `addressToPath`                                           | `hono-email/no-private-address-parser` |

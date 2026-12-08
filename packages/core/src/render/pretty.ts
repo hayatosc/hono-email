@@ -1,3 +1,4 @@
+import { tokenizeHtml, type HtmlTagToken } from '../html-tokenizer'
 import { transformHtmlOutsideSkips } from '../transform/walk'
 
 const SKIP_TAGS = new Set(['pre', 'code', 'style', 'script', 'textarea'])
@@ -19,14 +20,6 @@ const VOID_TAGS = new Set([
   'track',
   'wbr',
 ])
-
-const tokenizeHtml = (html: string): string[] => {
-  return html
-    .replace(/></g, '>\n<')
-    .split('\n')
-    .map((token) => token.trim())
-    .filter(Boolean)
-}
 
 const protectSkippedContent = (
   html: string,
@@ -55,32 +48,61 @@ const protectSkippedContent = (
   return { html: protectedHtml, placeholders }
 }
 
-const isClosingTag = (token: string): boolean => token.startsWith('</')
+const linesFromHtml = (html: string): string[] => {
+  const tokens = [...tokenizeHtml(html)]
+  const lines: string[] = []
+  let current = ''
 
-const isSelfClosingTag = (token: string): boolean => token.endsWith('/>')
+  const flush = () => {
+    const trimmed = current.trim()
+    if (trimmed !== '') lines.push(trimmed)
+    current = ''
+  }
 
-const isOpeningTag = (token: string): boolean =>
-  /^<[^!/][^>]*>$/.test(token) && !isClosingTag(token) && !isSelfClosingTag(token)
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    if (!token) continue
 
-const isVoidTag = (token: string): boolean => {
-  const tagName = token.match(/^<([a-z0-9-]+)/i)?.[1]?.toLowerCase()
-  return tagName ? VOID_TAGS.has(tagName) : false
+    if (token.type === 'text') {
+      const parts = token.raw.split('\n')
+      current += parts[0] ?? ''
+      for (const part of parts.slice(1)) {
+        flush()
+        current += part
+      }
+      continue
+    }
+
+    current += token.raw
+    const next = tokens[index + 1]
+    if (next && next.type !== 'text' && next.start === token.end) flush()
+  }
+
+  flush()
+  return lines
+}
+
+const soleTag = (line: string): HtmlTagToken | undefined => {
+  const tokens = [...tokenizeHtml(line)]
+  const token = tokens[0]
+  if (tokens.length === 1 && token?.type === 'tag' && token.raw === line) return token
+  return undefined
 }
 
 export const prettyPrintHtml = (html: string): string => {
   const protectedContent = protectSkippedContent(html)
-  const tokens = tokenizeHtml(protectedContent.html)
+  const tokens = linesFromHtml(protectedContent.html)
   let depth = 0
 
   return tokens
     .map((token) => {
-      if (isClosingTag(token)) {
+      const tag = soleTag(token)
+      if (token.startsWith('</') || tag?.closing) {
         depth = Math.max(0, depth - 1)
       }
 
       const line = `${'  '.repeat(depth)}${token}`
-
-      if (isOpeningTag(token) && !isVoidTag(token)) {
+      if (tag && !tag.closing && !tag.selfClosing && !VOID_TAGS.has(tag.name)) {
         depth += 1
       }
 

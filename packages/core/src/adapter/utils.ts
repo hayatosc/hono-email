@@ -177,6 +177,28 @@ export const isPermanentHttpStatus = (status: number): boolean => {
 }
 
 /**
+ * Node and Bun report a bad fetch URL as a TypeError. This package's own
+ * validation throws EmailValidationError instead of matching message text.
+ */
+export const isInvalidUrlTypeError = (error: unknown): error is TypeError =>
+  error instanceof TypeError && /^Invalid URL/i.test(error.message)
+
+/**
+ * Abort and runtime timeouts from fetch, SMTP, and SES. Call this instead of
+ * matching `timed out` at the catch site.
+ */
+export const isTimeoutError = (error: unknown): boolean =>
+  error instanceof Error && (error.name === 'AbortError' || /timed out/i.test(error.message))
+
+/**
+ * Fetch rejects a header value that is not a ByteString. The wording differs
+ * between Node and Bun.
+ */
+export const isInvalidFetchHeaderValue = (error: unknown): error is TypeError =>
+  error instanceof TypeError &&
+  (/ByteString/i.test(error.message) || /^Header ['"].+['"] has invalid value/i.test(error.message))
+
+/**
  * Determines whether an error is a permanent message or configuration validation error.
  */
 export const isValidationError = (error: unknown): boolean => {
@@ -195,7 +217,7 @@ export const isValidationError = (error: unknown): boolean => {
     return true
   }
 
-  return error instanceof TypeError && /^Invalid URL/i.test(error.message)
+  return isInvalidUrlTypeError(error)
 }
 
 /**
@@ -209,7 +231,7 @@ export const classifyFetchError = (
       return { category: 'validation', permanent: true }
     }
 
-    if (error.name === 'AbortError' || /timed out/i.test(error.message)) {
+    if (isTimeoutError(error)) {
       return { category: 'timeout', permanent: false }
     }
   }

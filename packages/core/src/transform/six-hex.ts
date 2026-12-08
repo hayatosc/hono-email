@@ -1,8 +1,8 @@
 import { collectCssDeclarations } from '../css/csstree'
+import { rawTextElement, tokenizeHtml, type HtmlTagToken } from '../html-tokenizer'
 
 const SHORT_HEX_OR_URL_PATTERN =
   /url\([^)]*\)|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
-const STYLE_BLOCK_PATTERN = /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi
 const STYLE_ATTRIBUTE_PATTERN = /(\bstyle=)("[^"]*"|'[^']*')/gi
 
 /**
@@ -46,24 +46,75 @@ const expandShortHexInDeclarations = (css: string): string => {
   return result
 }
 
-/**
- * Rewrites three-digit hex colors to six digits, scoped to CSS contexts.
- *
- * Only `<style>` blocks and `style` attributes are processed so non-CSS hex
- * tokens such as `href="#abc"` are left untouched.
- *
- * @param html - HTML to process.
- * @returns HTML with short hex colors expanded inside CSS.
- */
-export const ensureSixHex = (html: string): string =>
-  html
-    .replace(
-      STYLE_BLOCK_PATTERN,
-      (_match, open: string, css: string, close: string) =>
-        `${open}${expandShortHexInDeclarations(css)}${close}`,
-    )
-    .replace(STYLE_ATTRIBUTE_PATTERN, (_match, key: string, quoted: string) => {
-      const quote = quoted[0]
-      const value = quoted.slice(1, -1)
-      return `${key}${quote}${expandShortHex(value)}${quote}`
-    })
+const expandStyleAttribute = (quoted: string): string => {
+  const quote = quoted[0] ?? ''
+  const value = quoted.slice(1, -1)
+  return `${quote}${expandShortHex(value)}${quote}`
+}
+
+const CONDITIONAL_COMMENT_OPEN_PATTERN = /^\s*\[if\b[^\]]*\]>/i
+const CONDITIONAL_COMMENT_CLOSE_PATTERN = /<!\s*\[endif\]\s*$/i
+
+const expandTagStyleAttributes = (html: string, token: HtmlTagToken): string => {
+  const attributeEnd = token.end - (token.selfClosing ? 2 : 1)
+  const attributes = html.slice(token.nameEnd, attributeEnd)
+  const expanded = attributes.replace(
+    STYLE_ATTRIBUTE_PATTERN,
+    (_match, key: string, quoted: string) => {
+      return `${key}${expandStyleAttribute(quoted)}`
+    },
+  )
+  if (expanded === attributes) return token.raw
+  return `${html.slice(token.start, token.nameEnd)}${expanded}${html.slice(attributeEnd, token.end)}`
+}
+
+const expandConditionalPayload = (raw: string): string => {
+  if (!raw.startsWith('<!--')) return raw
+  const content = raw.slice('<!--'.length, raw.endsWith('-->') ? -3 : undefined)
+  const openMatch = content.match(CONDITIONAL_COMMENT_OPEN_PATTERN)
+  if (!openMatch) return raw
+
+  const closeMatch = content.match(CONDITIONAL_COMMENT_CLOSE_PATTERN)
+  const payload = content.slice(openMatch[0].length, closeMatch?.index)
+  // A revealed conditional (`<!--[if !mso]><!-->`) has no payload; its HTML is a later token.
+  if (payload === '' || payload === '<!') return raw
+
+  const expanded = ensureSixHex(payload)
+  if (expanded === payload) return raw
+  const payloadStart = '<!--'.length + openMatch[0].length
+  return `${raw.slice(0, payloadStart)}${expanded}${raw.slice(payloadStart + payload.length)}`
+}
+
+export const ensureSixHex = (html: string): string => {
+  const tokens = [...tokenizeHtml(html)]
+  let result = ''
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    if (!token) continue
+
+    if (token.type === 'tag' && token.name === 'style' && !token.closing) {
+      const element = rawTextElement(tokens, index)
+      const close = tokens[element.closeIndex]
+      result += token.raw
+      result += expandShortHexInDeclarations(element.text)
+      if (close?.type === 'tag' && close.closing && close.name === 'style') result += close.raw
+      index = element.closeIndex
+      continue
+    }
+
+    if (token.type === 'tag' && !token.closing) {
+      result += expandTagStyleAttributes(html, token)
+      continue
+    }
+
+    if (token.type === 'comment') {
+      result += expandConditionalPayload(token.raw)
+      continue
+    }
+
+    result += token.raw
+  }
+
+  return result
+}

@@ -123,6 +123,28 @@ describe('hono/css integration', () => {
     expect(html).toContain('color:#111827')
   })
 
+  test('applies style-tag CSS before runtime-script CSS when the script comes first', async () => {
+    const transformed = await transformHonoCssOutput(
+      '<html><head>' +
+        '<script>document.querySelector("#hono-css").textContent+=".a{color:blue}"</script>' +
+        '<style id="hono-css">.a{color:red}</style>' +
+        '</head><body><p class="a">Hi</p></body></html>',
+    )
+
+    expect(transformed).toContain('style="color:blue"')
+    expect(transformed).not.toContain('color:red')
+  })
+
+  test('ignores a quoted </head> when deciding that Style is inside Head', async () => {
+    const transformed = await transformHonoCssOutput(
+      '<div title="</head>"><head><style id="hono-css">.a{color:red}</style></head><p class="a">Hi</p>',
+    )
+
+    expect(transformed).toContain('style="color:red"')
+    expect(transformed).toContain('title="</head>"')
+    expect(transformed).not.toContain('id="hono-css"')
+  })
+
   test('requires hono/css Style to be inside Head', async () => {
     const className = css`
       color: #0f172a;
