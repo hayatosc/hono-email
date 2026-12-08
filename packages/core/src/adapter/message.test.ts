@@ -375,6 +375,39 @@ describe('parseSingleEmailAddress and address parsing', () => {
     expect(() => addressToPath('a@example.com, b@example.com')).toThrow('Invalid email address')
   })
 
+  test('does not percent-decode a domain while converting it to ASCII', () => {
+    const domainLabels = (address: string): number =>
+      address.slice(address.lastIndexOf('@') + 1).split('.').length
+
+    for (let byte = 0; byte < 256; byte += 1) {
+      const hex = byte.toString(16).padStart(2, '0')
+      const input = `user@日本.jp%${hex}evil.com`
+      const output = addressToPath(input)
+
+      expect(output.startsWith('user@'), hex).toBe(true)
+      expect(output.includes(','), hex).toBe(false)
+      expect(output.includes('\r'), hex).toBe(false)
+      expect(output.includes('\n'), hex).toBe(false)
+      expect(output.includes('>'), hex).toBe(false)
+      expect(domainLabels(output), hex).toBe(domainLabels(input))
+    }
+
+    expect(addressToPath('user@日本.jp%2Eevil.com')).toBe('user@日本.jp%2Eevil.com')
+    expect(addressToPath('user@日本.jp%2Cevil.com')).toBe('user@日本.jp%2Cevil.com')
+    expect(addressToPath('user@jp%2eevil.com')).toBe('user@jp%2eevil.com')
+
+    const toLine = buildRawEmailMessage({
+      from: 'sender@example.com',
+      html: '<p>x</p>',
+      subject: 'x',
+      text: 'x',
+      to: 'user@日本.jp%2cevil.com',
+    })
+      .raw.split(CRLF)
+      .find((line) => line.startsWith('To:'))
+    expect(toLine).toBe('To: user@日本.jp%2cevil.com')
+  })
+
   test('formatEmailAddress formats string addresses with display name', () => {
     expect(formatEmailAddress('Ada Lovelace <ada@example.com>')).toBe(
       '"Ada Lovelace" <ada@example.com>',

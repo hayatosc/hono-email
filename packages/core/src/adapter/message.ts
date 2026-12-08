@@ -150,7 +150,8 @@ export const normalizeAddressDomain = (address: string): string => {
 
   const local = address.slice(0, atIndex)
   const domain = address.slice(atIndex + 1)
-  if (!hasNonAscii(domain) || /[/\\?#:]/.test(domain)) {
+  // % is included because a URL hostname percent-decodes: %2E adds a label and %2C inserts a comma.
+  if (!hasNonAscii(domain) || /[/\\?#:%]/.test(domain)) {
     return address
   }
 
