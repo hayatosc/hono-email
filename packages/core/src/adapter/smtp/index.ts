@@ -123,6 +123,8 @@ export class SmtpTransport implements EmailAdapter {
   readonly #tls: SmtpTlsOptions | undefined
   #activeSends = new Set<Promise<SendEmailReceipt>>()
   #closed = false
+  #opening = new Set<Promise<SmtpConnectionSlot>>()
+  #openingSockets = new Set<SmtpSocket>()
   #slots: SmtpConnectionSlot[] = []
   #totalSlots = 0
   #waiters: SmtpConnectionWaiter[] = []
@@ -187,7 +189,17 @@ export class SmtpTransport implements EmailAdapter {
       waiter.reject(error)
     }
 
-    await Promise.allSettled(this.#activeSends)
+    for (const socket of this.#openingSockets) {
+      void Promise.resolve(socket.close?.()).catch(() => {})
+    }
+
+    while (this.#activeSends.size > 0 || this.#opening.size > 0) {
+      const pending = [...this.#activeSends, ...this.#opening]
+      if (pending.length === 0) {
+        break
+      }
+      await Promise.allSettled(pending)
+    }
 
     const slots = this.#slots.splice(0)
     this.#totalSlots = 0
@@ -464,6 +476,16 @@ export class SmtpTransport implements EmailAdapter {
   }
 
   async #openSlot(signal?: AbortSignal): Promise<SmtpConnectionSlot> {
+    const opening = this.#openTrackedSlot(signal)
+    this.#opening.add(opening)
+    try {
+      return await opening
+    } finally {
+      this.#opening.delete(opening)
+    }
+  }
+
+  async #openTrackedSlot(signal?: AbortSignal): Promise<SmtpConnectionSlot> {
     if (signal?.aborted) {
       throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
     }
@@ -501,15 +523,20 @@ export class SmtpTransport implements EmailAdapter {
         this.#connectionTimeout,
         'SMTP connection',
       )
+      this.#openingSockets.add(socket)
 
-      if (signal?.aborted) {
-        throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+      if (this.#closed || signal?.aborted) {
+        throw this.#closed
+          ? new SmtpTransportClosedError()
+          : (signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'))
       }
 
       await withTimeout(Promise.resolve(socket.opened), this.#connectionTimeout, 'SMTP connection')
 
-      if (signal?.aborted) {
-        throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+      if (signal?.aborted || this.#closed) {
+        throw this.#closed
+          ? new SmtpTransportClosedError()
+          : (signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'))
       }
 
       session = await openSmtpSession(socket, {
@@ -540,6 +567,9 @@ export class SmtpTransport implements EmailAdapter {
       this.#serveWaiters()
       throw error
     } finally {
+      if (socket !== undefined) {
+        this.#openingSockets.delete(socket)
+      }
       if (onAbort && signal) {
         signal.removeEventListener('abort', onAbort)
       }

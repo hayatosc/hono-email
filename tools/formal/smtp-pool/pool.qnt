@@ -1,14 +1,17 @@
 // SMTP connection pool. Bounds: 2 connections, 2 messages each, 3 clients.
 // Connection ids are 1..3 so a third live connection is representable.
-// `slots` is the live ids in the order the pool stores them. An idle
-// acquire takes the first idle entry, which is the oldest survivor.
+// `slots` is the ids that have joined the pool, oldest first. An idle
+// acquire takes the first idle entry. A connect still in flight is reserved
+// capacity and is not listed until it becomes busy or idle.
 //
-// Two repaired behaviors are switches:
+// Repaired behaviors are switches:
 //   LEAK_ABORTED_OPEN: a slot opened for a waiter who already aborted stays busy.
 //   DISCARD_ON_PRESEND: a pre-send failure drops the connection instead of releasing it.
+//   CLOSE_LEAKS_OPENING: close() leaves a connect that has not joined the slot list.
 module pool_logic {
   const LEAK_ABORTED_OPEN: bool
   const DISCARD_ON_PRESEND: bool
+  const CLOSE_LEAKS_OPENING: bool
 
   pure val MAX_CONN = 2
   pure val MAX_MSG = 2
@@ -20,6 +23,9 @@ module pool_logic {
 
   pure def without(items: List[int], value: int): List[int] =
     items.foldl(List(), (acc, entry) => if (entry == value) acc else acc.append(entry))
+
+  pure def listedOrAppend(items: List[int], value: int): List[int] =
+    if (listed(items, value)) items else items.append(value)
 
   pure def lowest(ids: Set[int]): int =
     ids.fold(0, (best, id) => if (best == 0 or id < best) id else best)
@@ -143,7 +149,7 @@ module pool_logic {
             clientPhase: acc.clientPhase.set(client, "holding"),
             outcome: acc.outcome,
             pending: List(),
-            slots: acc.slots,
+            slots: listedOrAppend(acc.slots, id),
             presendKept: acc.presendKept,
             assigned: true,
           }
@@ -160,7 +166,7 @@ module pool_logic {
         clientPhase: folded.clientPhase,
         outcome: folded.outcome,
         waiters: folded.pending,
-        slots: folded.slots,
+        slots: listedOrAppend(folded.slots, id),
         presendKept: folded.presendKept,
       }
     }
@@ -186,7 +192,7 @@ module pool_logic {
             clientPhase: snap.clientPhase.set(client, "opening"),
             outcome: snap.outcome,
             waiters: snap.waiters.tail(),
-            slots: snap.slots.append(freshId),
+            slots: snap.slots,
             presendKept: snap.presendKept,
           }
         } else {
@@ -278,7 +284,7 @@ module pool_logic {
     clientPhase: clientPhase.set(client, "opening"),
     outcome: outcome.set(client, kind),
     waiters: waiters,
-    slots: slots.append(id),
+    slots: slots,
     presendKept: presendKept,
   })
 
@@ -360,7 +366,7 @@ module pool_logic {
           clientPhase: clientPhase.set(client, "holding"),
           outcome: outcome,
           waiters: waiters,
-          slots: slots,
+          slots: listedOrAppend(slots, id),
           presendKept: presendKept,
         })
       } else if (clientPhase.get(client) == "free" and openKind.get(id) == "waiter") {
@@ -373,7 +379,7 @@ module pool_logic {
             clientPhase: clientPhase,
             outcome: outcome,
             waiters: waiters,
-            slots: slots,
+            slots: listedOrAppend(slots, id),
             presendKept: presendKept,
           })
         } else {
@@ -510,37 +516,39 @@ module pool_logic {
     }
   }
 
-  action idle: bool = all {
+  action idle(id: int): bool = all {
     not(closed),
-    val idleIds = CONNS.filter(conn => phase.get(conn) == "idle")
-    all {
-      idleIds.size() == 1,
-      val id = idleIds.getOnlyElement()
-      apply(serveAll({
-        phase: phase.set(id, "empty"),
-        sent: sent.set(id, 0),
-        owner: owner.set(id, 0),
-        openKind: openKind.set(id, "none"),
-        clientPhase: clientPhase,
-        outcome: outcome,
-        waiters: waiters,
-        slots: without(slots, id),
-        presendKept: presendKept,
-      }))
-    }
+    phase.get(id) == "idle",
+    apply(serveAll({
+      phase: phase.set(id, "empty"),
+      sent: sent.set(id, 0),
+      owner: owner.set(id, 0),
+      openKind: openKind.set(id, "none"),
+      clientPhase: clientPhase,
+      outcome: outcome,
+      waiters: waiters,
+      slots: without(slots, id),
+      presendKept: presendKept,
+    }))
   }
 
+  // close() waits for a send that already holds a socket. It must also cancel
+  // a connect that has not joined the slot list; the old pool left that socket up.
   action close: bool = all {
     not(closed),
-    // No in-flight connect. close() does not cancel an open that has not joined the slot list.
-    CONNS.forall(conn => phase.get(conn) != "opening"),
     CLIENTS.forall(client => clientPhase.get(client) != "holding"),
-    phase' = CONNS.mapBy(conn => "empty"),
-    sent' = CONNS.mapBy(conn => 0),
-    owner' = CONNS.mapBy(conn => 0),
-    openKind' = CONNS.mapBy(conn => "none"),
-    clientPhase' = CLIENTS.mapBy(client => "free"),
-    outcome' = CLIENTS.mapBy(client => "none"),
+    phase' = CONNS.mapBy(conn =>
+      if (CLOSE_LEAKS_OPENING and phase.get(conn) == "opening") "opening" else "empty"),
+    sent' = CONNS.mapBy(conn =>
+      if (CLOSE_LEAKS_OPENING and phase.get(conn) == "opening") sent.get(conn) else 0),
+    owner' = CONNS.mapBy(conn =>
+      if (CLOSE_LEAKS_OPENING and phase.get(conn) == "opening") owner.get(conn) else 0),
+    openKind' = CONNS.mapBy(conn =>
+      if (CLOSE_LEAKS_OPENING and phase.get(conn) == "opening") openKind.get(conn) else "none"),
+    clientPhase' = CLIENTS.mapBy(client =>
+      if (CLOSE_LEAKS_OPENING and clientPhase.get(client) == "opening") "opening" else "free"),
+    outcome' = CLIENTS.mapBy(client =>
+      if (CLOSE_LEAKS_OPENING and clientPhase.get(client) == "opening") outcome.get(client) else "none"),
     waiters' = List(),
     slots' = List(),
     presendKept' = presendKept,
@@ -556,7 +564,7 @@ module pool_logic {
       finishOpen(client),
       finishSend(client),
       abort(client),
-      idle,
+      idle(client),
       close,
     }
   }
@@ -598,13 +606,22 @@ module pool_logic {
   /// After close, nobody is still queued.
   invariant closeRejectsWaiters = not(closed) or waiters.length() == 0
 
+  /// close() leaves no socket open, including a connect that has not joined the slot list.
+  invariant closedHasNoSocket = not(closed) or occupiedCount == 0
+
+  /// close() settles every client. A sender whose connect was in flight is not left opening.
+  invariant closeSettlesClients =
+    not(closed) or CLIENTS.forall(client => clientPhase.get(client) == "free")
+
   /// Message counts stay inside the configured limit.
   invariant sentInRange =
     CONNS.forall(conn => sent.get(conn) >= 0 and sent.get(conn) <= MAX_MSG)
 
-  /// Live connections are exactly the pool's slot list, oldest first, with no duplicates.
+  /// Busy and idle connections are exactly the slot list. An opening connect is not listed.
   invariant slotsMatchPhases =
-    CONNS.forall(conn => (phase.get(conn) == "empty") == not(listed(slots, conn))) and
+    CONNS.forall(conn =>
+      (phase.get(conn) == "busy" or phase.get(conn) == "idle") == listed(slots, conn)
+    ) and
       slots.indices().forall(left =>
         CONNS.contains(slots.nth(left)) and
           slots.indices().forall(right => left == right or slots.nth(left) != slots.nth(right))
@@ -612,7 +629,11 @@ module pool_logic {
 }
 
 module pool {
-  import pool_logic(LEAK_ABORTED_OPEN=false, DISCARD_ON_PRESEND=false).*
+  import pool_logic(
+    LEAK_ABORTED_OPEN=false,
+    DISCARD_ON_PRESEND=false,
+    CLOSE_LEAKS_OPENING=false,
+  ).*
 
   run waiterAbortReturnsTheSlotTest = {
     init
@@ -660,12 +681,77 @@ module pool {
         closed' = closed,
       })
   }
+
+  run closeDuringOpenCancelsTheConnectTest = {
+    init
+      .then(start(1, "ok"))
+      .then(close)
+      .then(all {
+        assert(closed),
+        assert(CONNS.forall(conn => phase.get(conn) == "empty")),
+        assert(clientPhase.get(1) == "free"),
+        assert(waiters.length() == 0),
+        phase' = phase,
+        sent' = sent,
+        owner' = owner,
+        openKind' = openKind,
+        clientPhase' = clientPhase,
+        outcome' = outcome,
+        waiters' = waiters,
+        slots' = slots,
+        presendKept' = presendKept,
+        closed' = closed,
+      })
+  }
+
+  run twoIdleConnectionsRetireOneTest = {
+    init
+      .then(start(1, "ok"))
+      .then(finishOpen(1))
+      .then(start(2, "ok"))
+      .then(finishOpen(2))
+      .then(finishSend(1))
+      .then(finishSend(2))
+      .then(idle(1))
+      .then(all {
+        assert(phase.get(1) == "empty"),
+        assert(phase.get(2) == "idle"),
+        assert(clientPhase.get(1) == "free"),
+        assert(clientPhase.get(2) == "free"),
+        phase' = phase,
+        sent' = sent,
+        owner' = owner,
+        openKind' = openKind,
+        clientPhase' = clientPhase,
+        outcome' = outcome,
+        waiters' = waiters,
+        slots' = slots,
+        presendKept' = presendKept,
+        closed' = closed,
+      })
+  }
 }
 
 module pool_historical_abort {
-  import pool_logic(LEAK_ABORTED_OPEN=true, DISCARD_ON_PRESEND=false).*
+  import pool_logic(
+    LEAK_ABORTED_OPEN=true,
+    DISCARD_ON_PRESEND=false,
+    CLOSE_LEAKS_OPENING=false,
+  ).*
 }
 
 module pool_historical_presend {
-  import pool_logic(LEAK_ABORTED_OPEN=false, DISCARD_ON_PRESEND=true).*
+  import pool_logic(
+    LEAK_ABORTED_OPEN=false,
+    DISCARD_ON_PRESEND=true,
+    CLOSE_LEAKS_OPENING=false,
+  ).*
+}
+
+module pool_historical_close {
+  import pool_logic(
+    LEAK_ABORTED_OPEN=false,
+    DISCARD_ON_PRESEND=false,
+    CLOSE_LEAKS_OPENING=true,
+  ).*
 }
