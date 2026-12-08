@@ -1,6 +1,10 @@
 import { readAttribute } from '../../html-attribute'
 import { tokenizeHtml } from '../../html-tokenizer'
-import { resolveEmailAttachments, type ResolvedEmailAttachment } from '../attachment'
+import {
+  preserveOneShotStreams,
+  resolveEmailAttachments,
+  type ResolvedEmailAttachment,
+} from '../attachment'
 import type {
   EmailAdapter,
   EmailMessage,
@@ -224,6 +228,12 @@ export class InMemoryAdapter implements EmailAdapter {
   }
 
   async send(message: EmailMessage, options?: EmailSendOptions): Promise<SendEmailReceipt> {
+    return preserveOneShotStreams({
+      send: (delivered, sendOptions) => this.#send(delivered, sendOptions),
+    }).send(message, options)
+  }
+
+  async #send(message: EmailMessage, options?: EmailSendOptions): Promise<SendEmailReceipt> {
     const envelope = resolveEmailEnvelope(message)
     const recipients = envelope.recipients
 
@@ -376,48 +386,49 @@ export type FileAdapterOptions = {
   writeFile?: (path: string, content: string) => Promise<void>
 }
 
-export const FileAdapter = (options: FileAdapterOptions): EmailAdapter => ({
-  async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-    const envelope = resolveEmailEnvelope(message)
-    const recipients = envelope.recipients
+export const FileAdapter = (options: FileAdapterOptions): EmailAdapter =>
+  preserveOneShotStreams({
+    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
+      const envelope = resolveEmailEnvelope(message)
+      const recipients = envelope.recipients
 
-    if (sendOptions?.signal?.aborted) {
-      return {
-        successful: false,
-        accepted: [],
-        rejected: recipients,
-        errorMessages: [getAbortReasonMessage(sendOptions.signal)],
-        category: 'timeout',
-        permanent: false,
+      if (sendOptions?.signal?.aborted) {
+        return {
+          successful: false,
+          accepted: [],
+          rejected: recipients,
+          errorMessages: [getAbortReasonMessage(sendOptions.signal)],
+          category: 'timeout',
+          permanent: false,
+        }
       }
-    }
 
-    const attachments = await resolveEmailAttachments(message.attachments)
-    const { messageId, raw } = buildRawEmailMessage(message, {
-      resolvedAttachments: attachments,
-    })
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const safeId = messageId.replace(/[<>@/:*?"|\\]/g, '_')
-    const directory = options.directory.replace(/[/\\]$/, '')
-    const filePath = `${directory}/${timestamp}-${safeId}.eml`
+      const attachments = await resolveEmailAttachments(message.attachments)
+      const { messageId, raw } = buildRawEmailMessage(message, {
+        resolvedAttachments: attachments,
+      })
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+      const safeId = messageId.replace(/[<>@/:*?"|\\]/g, '_')
+      const directory = options.directory.replace(/[/\\]$/, '')
+      const filePath = `${directory}/${timestamp}-${safeId}.eml`
 
-    if (options.writeFile) {
-      await options.writeFile(filePath, raw)
-    } else {
-      const { mkdir, writeFile } = await import('node:fs/promises')
-      await mkdir(options.directory, { recursive: true })
-      await writeFile(filePath, raw, 'utf8')
-    }
+      if (options.writeFile) {
+        await options.writeFile(filePath, raw)
+      } else {
+        const { mkdir, writeFile } = await import('node:fs/promises')
+        await mkdir(options.directory, { recursive: true })
+        await writeFile(filePath, raw, 'utf8')
+      }
 
-    return {
-      successful: true,
-      messageId,
-      accepted: recipients,
-      rejected: [],
-      response: `Written to ${filePath}`,
-    }
-  },
-})
+      return {
+        successful: true,
+        messageId,
+        accepted: recipients,
+        rejected: [],
+        response: `Written to ${filePath}`,
+      }
+    },
+  })
 
 export type LogAdapterOptions = {
   /**

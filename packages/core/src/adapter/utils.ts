@@ -177,6 +177,17 @@ export const isPermanentHttpStatus = (status: number): boolean => {
 }
 
 /**
+ * Whether a provider response that was not a confirmed acceptance must not be sent again.
+ *
+ * An explicit HTTP error uses {@link isPermanentHttpStatus}. `unconfirmed` means the status
+ * was 2xx but the body did not prove the provider rejected the message, so the payload may
+ * already be queued. 408 is not `unconfirmed`: the server timed out waiting for the request,
+ * and the retry loop still does not repeat that status.
+ */
+export const isPermanentProviderFailure = (status: number, unconfirmed: boolean): boolean =>
+  unconfirmed || isPermanentHttpStatus(status)
+
+/**
  * Node and Bun report a bad fetch URL as a TypeError. This package's own
  * validation throws EmailValidationError instead of matching message text.
  */

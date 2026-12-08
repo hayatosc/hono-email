@@ -55,6 +55,22 @@ describe('buildRawEmailMessage header folding', () => {
     expect(formatted).not.toContain('\n')
   })
 
+  test('sends a subject that contains the encoded-word marker as ordinary text', () => {
+    for (const length of [77, 80, 120, 400]) {
+      const subject = `=?UTF-8?B?${'a'.repeat(length)}`
+      const subjectLine = buildRawEmailMessage(createMessage({ subject }))
+        .raw.split(CRLF)
+        .find((line) => line.startsWith('Subject:'))
+      expect(subjectLine, String(length)).toBe(`Subject: ${subject}`)
+    }
+
+    const spaced = `=?UTF-8?B?${'a'.repeat(70)} ?= more`
+    const spacedLine = buildRawEmailMessage(createMessage({ subject: spaced }))
+      .raw.split(CRLF)
+      .find((line) => line.startsWith('Subject:'))
+    expect(spacedLine).toBe(`Subject: ${spaced}`)
+  })
+
   test('raw MIME builder folds long encoded display names below the RFC 2047 line limit', () => {
     const { raw } = buildRawEmailMessage(
       createMessage({
@@ -375,6 +391,39 @@ describe('parseSingleEmailAddress and address parsing', () => {
     expect(() => addressToPath('a@example.com, b@example.com')).toThrow('Invalid email address')
   })
 
+  test('does not percent-decode a domain while converting it to ASCII', () => {
+    const domainLabels = (address: string): number =>
+      address.slice(address.lastIndexOf('@') + 1).split('.').length
+
+    for (let byte = 0; byte < 256; byte += 1) {
+      const hex = byte.toString(16).padStart(2, '0')
+      const input = `user@日本.jp%${hex}evil.com`
+      const output = addressToPath(input)
+
+      expect(output.startsWith('user@'), hex).toBe(true)
+      expect(output.includes(','), hex).toBe(false)
+      expect(output.includes('\r'), hex).toBe(false)
+      expect(output.includes('\n'), hex).toBe(false)
+      expect(output.includes('>'), hex).toBe(false)
+      expect(domainLabels(output), hex).toBe(domainLabels(input))
+    }
+
+    expect(addressToPath('user@日本.jp%2Eevil.com')).toBe('user@日本.jp%2Eevil.com')
+    expect(addressToPath('user@日本.jp%2Cevil.com')).toBe('user@日本.jp%2Cevil.com')
+    expect(addressToPath('user@jp%2eevil.com')).toBe('user@jp%2eevil.com')
+
+    const toLine = buildRawEmailMessage({
+      from: 'sender@example.com',
+      html: '<p>x</p>',
+      subject: 'x',
+      text: 'x',
+      to: 'user@日本.jp%2cevil.com',
+    })
+      .raw.split(CRLF)
+      .find((line) => line.startsWith('To:'))
+    expect(toLine).toBe('To: user@日本.jp%2cevil.com')
+  })
+
   test('formatEmailAddress formats string addresses with display name', () => {
     expect(formatEmailAddress('Ada Lovelace <ada@example.com>')).toBe(
       '"Ada Lovelace" <ada@example.com>',
@@ -426,6 +475,67 @@ describe('parseSingleEmailAddress and address parsing', () => {
     expect(envelope.recipients).toEqual(['orders@example.com', 'charles@example.com'])
   })
 })
+
+const filenameFrom = (raw: string, headerName: string, attribute: string): string => {
+  const lines = raw.split(CRLF)
+  let header = ''
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    if (!line.toLowerCase().startsWith(`${headerName.toLowerCase()}:`)) {
+      continue
+    }
+    const block = [line]
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const continuation = lines[next] ?? ''
+      if (!continuation.startsWith(' ') && !continuation.startsWith('\t')) {
+        break
+      }
+      block.push(continuation)
+    }
+    const unfolded = block.join('')
+    if (unfolded.includes(`${attribute}=`) || unfolded.includes(`${attribute}*`)) {
+      header = unfolded
+      break
+    }
+  }
+  if (header === '') {
+    throw new Error(`${headerName} is missing ${attribute}`)
+  }
+  const continued = [
+    ...header.matchAll(new RegExp(String.raw`${attribute}\*(\d+)\*=([^;\s]+)`, 'giu')),
+  ]
+  if (continued.length > 0) {
+    const ordered = [...continued].sort(
+      (left, right) => Number(left[1] ?? 0) - Number(right[1] ?? 0),
+    )
+    let encoded = ''
+    for (const match of ordered) {
+      let value = match[2] ?? ''
+      if (match[1] === '0') {
+        const charsetSplit = /^[^']*'[^']*'(.*)$/u.exec(value)
+        value = charsetSplit?.[1] ?? value
+      }
+      encoded += value
+    }
+    return decodeURIComponent(encoded)
+  }
+
+  const extended = new RegExp(String.raw`${attribute}\*=[^']*'[^']*'([^;\s]+)`, 'iu').exec(header)
+  const extendedValue = extended?.[1]
+  if (extendedValue !== undefined) {
+    return decodeURIComponent(extendedValue)
+  }
+
+  const quoted = new RegExp(String.raw`${attribute}=("(?:\\.|[^"\\])*"|[^;\s]+)`, 'iu').exec(header)
+  const token = quoted?.[1]
+  if (token === undefined) {
+    throw new Error(`${headerName} is missing ${attribute}`)
+  }
+  if (token.startsWith('"')) {
+    return token.slice(1, -1).replace(/\\(.)/gu, '$1')
+  }
+  return token
+}
 
 describe('attachment filename encoding (RFC 2231 / RFC 5987)', () => {
   test('encodes non-ASCII attachment filename with RFC 2231/5987 filename* and name*', () => {
@@ -499,5 +609,57 @@ describe('attachment filename encoding (RFC 2231 / RFC 5987)', () => {
     expect(raw).toContain('Content-Disposition: attachment; filename="invoice.pdf"')
     expect(raw).toContain('Content-Type: text/plain; name="invoice.pdf"')
     expect(raw).not.toContain('filename*=')
+  })
+
+  test('sends a filename whose single parameter exceeds 998 octets', () => {
+    const filename = `${'あ'.repeat(120)}.txt`
+    const encoded = encodeURIComponent(filename).replace(
+      /['()*]/g,
+      (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    )
+    const unsplit = `Content-Type: text/plain; name*=UTF-8''${encoded}`
+    expect(octetLength(unsplit)).toBeGreaterThan(MAX_HEADER_LINE_OCTETS)
+
+    const { raw } = buildRawEmailMessage(
+      createMessage({
+        attachments: [{ content: 'report', contentType: 'text/plain', filename }],
+      }),
+    )
+
+    expect(Math.max(...raw.split(CRLF).map(octetLength))).toBeLessThanOrEqual(
+      MAX_HEADER_LINE_OCTETS,
+    )
+    expect(filenameFrom(raw, 'Content-Disposition', 'filename')).toBe(filename)
+    expect(filenameFrom(raw, 'Content-Type', 'name')).toBe(filename)
+  })
+
+  test('round-trips filenames that sit under and over the 998-octet line', () => {
+    const filenames = [
+      'a',
+      'a'.repeat(980),
+      'a'.repeat(2000),
+      `${'あ'.repeat(40)}.pdf`,
+      `${'あ'.repeat(120)}.txt`,
+      '請求書'.repeat(80),
+      "テスト (2026)*'file.txt",
+      `${'word '.repeat(300)}end.txt`,
+      `quote "and\\slash ${'あ'.repeat(30)}.dat`,
+    ]
+
+    for (const filename of filenames) {
+      const { raw } = buildRawEmailMessage(
+        createMessage({
+          attachments: [{ content: 'x', contentType: 'text/plain', filename }],
+        }),
+      )
+      const lineLengths = raw.split(CRLF).map(octetLength)
+      expect(Math.max(...lineLengths), filename.slice(0, 24)).toBeLessThanOrEqual(
+        MAX_HEADER_LINE_OCTETS,
+      )
+      expect(filenameFrom(raw, 'Content-Disposition', 'filename'), filename.slice(0, 24)).toBe(
+        filename,
+      )
+      expect(filenameFrom(raw, 'Content-Type', 'name'), filename.slice(0, 24)).toBe(filename)
+    }
   })
 })

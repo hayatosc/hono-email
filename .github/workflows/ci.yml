@@ -174,6 +174,8 @@ jobs:
           abort_status=$?
           quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_presend --backend rust --max-samples 200 --max-steps 40 --seed 1 --invariant presendKeepsConnection
           presend_status=$?
+          quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_close --backend rust --max-samples 200 --max-steps 40 --seed 1 --invariant closedHasNoSocket
+          close_status=$?
           set -e
           if [ "$abort_status" -ne 1 ]; then
             echo "expected the aborted-open leak to violate exclusiveUse (exit 1), got $abort_status"
@@ -181,5 +183,43 @@ jobs:
           fi
           if [ "$presend_status" -ne 1 ]; then
             echo "expected a pre-send discard to violate presendKeepsConnection (exit 1), got $presend_status"
+            exit 1
+          fi
+          if [ "$close_status" -ne 1 ]; then
+            echo "expected close during connect to violate closedHasNoSocket (exit 1), got $close_status"
+            exit 1
+          fi
+      - name: Check the HTTP delivery model
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          quint typecheck tools/formal/http-delivery/delivery.qnt
+          quint test tools/formal/http-delivery/delivery.qnt --main delivery
+          quint run tools/formal/http-delivery/delivery.qnt --main delivery --backend rust --max-samples 80 --max-steps 12 --seed 1
+          set +e
+          quint run tools/formal/http-delivery/delivery.qnt --main delivery_historical --backend rust --max-samples 200 --max-steps 12 --seed 1 --invariant unconfirmedDoesNotFallBack
+          historical_status=$?
+          set -e
+          if [ "$historical_status" -ne 1 ]; then
+            echo "expected an unconfirmed 2xx to violate unconfirmedDoesNotFallBack (exit 1), got $historical_status"
+            exit 1
+          fi
+      - name: Check the Void receipt model
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          quint typecheck tools/formal/void-receipt/receipt.qnt
+          quint test tools/formal/void-receipt/receipt.qnt --main void_receipt
+          quint run tools/formal/void-receipt/receipt.qnt --main void_receipt --backend rust --max-samples 200 --max-steps 4 --seed 1
+      - name: Check the one-shot stream model
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          quint typecheck tools/formal/one-shot-stream/stream.qnt
+          quint test tools/formal/one-shot-stream/stream.qnt --main stream_fallback
+          quint run tools/formal/one-shot-stream/stream.qnt --main stream_fallback --backend rust --max-samples 80 --max-steps 6 --seed 1
+          set +e
+          quint run tools/formal/one-shot-stream/stream.qnt --main stream_fallback_historical --backend rust --max-samples 80 --max-steps 6 --seed 1 --invariant consumedTransientDoesNotFallBack
+          historical_status=$?
+          set -e
+          if [ "$historical_status" -ne 1 ]; then
+            echo "expected a consumed stream to violate consumedTransientDoesNotFallBack (exit 1), got $historical_status"
             exit 1
           fi

@@ -47,6 +47,9 @@ export type SmtpSendResult = {
   code?: number
   enhancedCode?: string
   permanent?: boolean
+  // True when RSET ended the transaction before DATA. Recipients who got a 250
+  // stay on `accepted`; none of them were sent the message.
+  reset?: boolean
 }
 
 export type SmtpSession = {
@@ -97,6 +100,18 @@ export class SmtpCommandError extends Error {
     if (match?.[1]) {
       this.enhancedCode = match[1]
     }
+  }
+}
+
+/**
+ * The DATA payload was written and the server never gave a final reply.
+ * The message may already be queued, so a retry or a fallback can deliver it twice.
+ */
+export class SmtpUncertainDeliveryError extends Error {
+  constructor(cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : 'the server sent no final reply'
+    super(`SMTP delivery outcome is unknown after DATA was sent: ${detail}`, { cause })
+    this.name = 'SmtpUncertainDeliveryError'
   }
 }
 
@@ -464,13 +479,14 @@ class ReusableSmtpSession implements SmtpSession {
         ? (rejections.find((r) => r.code >= 500 && r.code < 600) ?? rejections[0])
         : (rejections.find((r) => r.code >= 400 && r.code < 500) ?? rejections[0])
       return {
-        accepted: [],
+        accepted: recipients.accepted,
         rejected: recipients.rejected,
         response:
           recipients.accepted.length === 0
             ? 'No SMTP recipients were accepted.'
             : `SMTP rejected ${recipients.rejected.length} recipient(s): ${recipients.rejected.join(', ')}`,
         permanent: allPermanent,
+        reset: true,
         ...(primaryRejection?.code !== undefined ? { code: primaryRejection.code } : {}),
         ...(primaryRejection?.enhancedCode !== undefined
           ? { enhancedCode: primaryRejection.enhancedCode }
@@ -481,8 +497,16 @@ class ReusableSmtpSession implements SmtpSession {
     await this.#client.command('DATA', [354])
     const rawMessage = dotStuffMessage(options.rawMessage)
     const dataTerminator = rawMessage.endsWith(CRLF) ? `.${CRLF}` : `${CRLF}.${CRLF}`
-    await this.#client.sendRaw(`${rawMessage}${dataTerminator}`)
-    const dataResponse = await this.#client.readResponse()
+    let dataResponse: SmtpCommandResponse
+    try {
+      await this.#client.sendRaw(`${rawMessage}${dataTerminator}`)
+      dataResponse = await this.#client.readResponse()
+    } catch (error) {
+      if (error instanceof SmtpCommandError) {
+        throw error
+      }
+      throw new SmtpUncertainDeliveryError(error)
+    }
     if (!isExpectedCode(dataResponse, [250])) {
       throw new SmtpCommandError('DATA', dataResponse)
     }

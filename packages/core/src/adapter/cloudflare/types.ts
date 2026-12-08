@@ -212,6 +212,11 @@ export class CloudflareEmailConnectorError extends Error {
   readonly response: string | undefined
   readonly status: number | undefined
   readonly retryAfterMs: number | undefined
+  /**
+   * The HTTP status was 2xx, but the body did not show that Cloudflare rejected the message.
+   * The send may already have been accepted.
+   */
+  readonly unconfirmed: boolean
 
   constructor(
     errorMessages: string[],
@@ -222,6 +227,7 @@ export class CloudflareEmailConnectorError extends Error {
       response?: string
       status?: number
       retryAfterMs?: number
+      unconfirmed?: boolean
     },
   ) {
     super(options?.message ?? errorMessages[0] ?? 'Cloudflare Email connector failed.', {
@@ -233,6 +239,7 @@ export class CloudflareEmailConnectorError extends Error {
     this.response = options?.response
     this.status = options?.status
     this.retryAfterMs = options?.retryAfterMs
+    this.unconfirmed = options?.unconfirmed ?? false
   }
 }
 

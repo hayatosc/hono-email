@@ -1,3 +1,4 @@
+import { preserveOneShotStreams } from '../attachment'
 import type { EmailAdapter, EmailMessage, EmailSendOptions, SendEmailReceipt } from '../index'
 import {
   buildProviderEmailPayload,
@@ -9,7 +10,7 @@ import {
   classifyFetchError,
   getAbortReasonMessage,
   fetchWithTimeoutAndRetry,
-  isPermanentHttpStatus,
+  isPermanentProviderFailure,
   parseJsonBody,
   parseRetryAfterMs,
   readResponseBody,
@@ -131,120 +132,125 @@ const buildResendPayload = async (
  * const adapter = ResendAdapter({ apiKey: 're_xxxxxxxxx' })
  * ```
  */
-export const ResendAdapter = (options: ResendAdapterOptions): EmailAdapter => ({
-  async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-    const recipients = collectProviderRecipients(message)
-    const recipientError = getProviderRecipientError(message, recipients)
-    if (recipientError !== undefined) {
-      return failedReceipt([recipientError], {
-        category: 'validation',
-        permanent: true,
-      })
-    }
-
-    if (sendOptions?.signal?.aborted) {
-      return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
-        category: 'timeout',
-        permanent: false,
-        rejected: recipients,
-      })
-    }
-
-    if (message.idempotencyKey !== undefined && message.idempotencyKey !== '') {
-      if (/[\r\n]/.test(message.idempotencyKey)) {
-        return failedReceipt(['idempotencyKey must not contain line breaks.'], {
-          rejected: recipients,
-          permanent: true,
+export const ResendAdapter = (options: ResendAdapterOptions): EmailAdapter =>
+  preserveOneShotStreams({
+    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
+      const recipients = collectProviderRecipients(message)
+      const recipientError = getProviderRecipientError(message, recipients)
+      if (recipientError !== undefined) {
+        return failedReceipt([recipientError], {
           category: 'validation',
+          permanent: true,
         })
       }
-      if (hasNonLatin1(message.idempotencyKey)) {
-        return failedReceipt(['idempotencyKey must not contain characters above U+00FF.'], {
+
+      if (sendOptions?.signal?.aborted) {
+        return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
+          category: 'timeout',
+          permanent: false,
           rejected: recipients,
-          permanent: true,
-          category: 'validation',
         })
       }
-      if (message.idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
-        return failedReceipt(
-          [`idempotencyKey must not exceed ${MAX_IDEMPOTENCY_KEY_LENGTH} characters.`],
-          {
+
+      if (message.idempotencyKey !== undefined && message.idempotencyKey !== '') {
+        if (/[\r\n]/.test(message.idempotencyKey)) {
+          return failedReceipt(['idempotencyKey must not contain line breaks.'], {
             rejected: recipients,
             permanent: true,
             category: 'validation',
-          },
-        )
+          })
+        }
+        if (hasNonLatin1(message.idempotencyKey)) {
+          return failedReceipt(['idempotencyKey must not contain characters above U+00FF.'], {
+            rejected: recipients,
+            permanent: true,
+            category: 'validation',
+          })
+        }
+        if (message.idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
+          return failedReceipt(
+            [`idempotencyKey must not exceed ${MAX_IDEMPOTENCY_KEY_LENGTH} characters.`],
+            {
+              rejected: recipients,
+              permanent: true,
+              category: 'validation',
+            },
+          )
+        }
       }
-    }
 
-    let payload: ResendPayload
-    try {
-      payload = await buildResendPayload(message, options)
-    } catch (error) {
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        cause: error,
-        rejected: recipients,
-        ...classifyFetchError(error),
-      })
-    }
-
-    try {
-      const fetchImplementation = resolveAdapterFetch(options.fetch, 'ResendAdapter')
-      const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-      validateApiBaseUrl(apiBaseUrl, 'Resend')
-      const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
-      const signal = sendOptions?.signal
-      const response = await fetchWithTimeoutAndRetry(
-        fetchImplementation,
-        `${apiBaseUrl.replace(/\/$/u, '')}/emails`,
-        {
-          body: JSON.stringify(payload),
-          headers: {
-            Authorization: `Bearer ${options.apiKey}`,
-            'Content-Type': 'application/json',
-            'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
-            ...(message.idempotencyKey !== undefined && message.idempotencyKey !== ''
-              ? { 'Idempotency-Key': message.idempotencyKey }
-              : {}),
-          },
-          method: 'POST',
-          ...(signal !== undefined ? { signal } : {}),
-        },
-        {
-          ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
-          ...(retry !== undefined ? { retry } : {}),
-        },
-      )
-      const body = await readResponseBody(response)
-      const data = parseJsonBody(body)
-
-      if (!response.ok || !isResendSuccessResponse(data)) {
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-        return failedReceipt([asErrorMessage(data, response, body)], {
-          category: 'provider',
-          code: response.status,
-          permanent: isPermanentHttpStatus(response.status),
+      let payload: ResendPayload
+      try {
+        payload = await buildResendPayload(message, options)
+      } catch (error) {
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          cause: error,
           rejected: recipients,
-          response: body,
-          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          ...classifyFetchError(error),
         })
       }
 
-      return {
-        successful: true,
-        accepted: recipients,
-        messageId: data.id,
-        rejected: [],
-        response: `Resend accepted email ${data.id}.`,
+      try {
+        const fetchImplementation = resolveAdapterFetch(options.fetch, 'ResendAdapter')
+        const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
+        validateApiBaseUrl(apiBaseUrl, 'Resend')
+        const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
+        const signal = sendOptions?.signal
+        const response = await fetchWithTimeoutAndRetry(
+          fetchImplementation,
+          `${apiBaseUrl.replace(/\/$/u, '')}/emails`,
+          {
+            body: JSON.stringify(payload),
+            headers: {
+              Authorization: `Bearer ${options.apiKey}`,
+              'Content-Type': 'application/json',
+              'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
+              ...(message.idempotencyKey !== undefined && message.idempotencyKey !== ''
+                ? { 'Idempotency-Key': message.idempotencyKey }
+                : {}),
+            },
+            method: 'POST',
+            ...(signal !== undefined ? { signal } : {}),
+          },
+          {
+            ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+            ...(retry !== undefined ? { retry } : {}),
+          },
+        )
+        const body = await readResponseBody(response)
+        const data = parseJsonBody(body)
+
+        if (!response.ok || !isResendSuccessResponse(data)) {
+          // A message or name without an id is Resend's error document, so the email was not created.
+          // Any other 2xx body (empty, HTML, or an unexpected object) does not prove that.
+          const explicitError =
+            isRecord(data) && (typeof data.message === 'string' || typeof data.name === 'string')
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
+          return failedReceipt([asErrorMessage(data, response, body)], {
+            category: 'provider',
+            code: response.status,
+            permanent: isPermanentProviderFailure(response.status, response.ok && !explicitError),
+            rejected: recipients,
+            response: body,
+            ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          })
+        }
+
+        return {
+          successful: true,
+          accepted: recipients,
+          messageId: data.id,
+          rejected: [],
+          response: `Resend accepted email ${data.id}.`,
+        }
+      } catch (error) {
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          cause: error,
+          rejected: recipients,
+          ...classifyFetchError(error),
+        })
       }
-    } catch (error) {
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        cause: error,
-        rejected: recipients,
-        ...classifyFetchError(error),
-      })
-    }
-  },
-})
+    },
+  })
 
 export default ResendAdapter

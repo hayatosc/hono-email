@@ -1,5 +1,6 @@
 import {
   encodeAttachmentContentBase64,
+  preserveOneShotStreams,
   type ResolvedEmailAttachment,
   resolveEmailAttachments,
 } from '../attachment'
@@ -26,7 +27,7 @@ import {
   EmailValidationError,
   classifyFetchError,
   getAbortReasonMessage,
-  isPermanentHttpStatus,
+  isPermanentProviderFailure,
   isValidationError,
 } from '../utils'
 import {
@@ -229,94 +230,97 @@ const buildRestMessageId = (message: EmailMessage): string => {
  * })
  * ```
  */
-export const CloudflareEmailAdapter = (options: CloudflareEmailAdapterOptions): EmailAdapter => ({
-  async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-    const connector = options.connector
-    const recipients = collectRecipients(message)
-    const recipientError = getProviderRecipientError(message, recipients)
-    if (recipientError !== undefined) {
-      return failedReceipt([recipientError], {
-        category: 'validation',
-        permanent: true,
-      })
-    }
-
-    if (sendOptions?.signal?.aborted) {
-      return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
-        category: 'timeout',
-        permanent: false,
-        rejected: recipients,
-      })
-    }
-
-    try {
-      const attachments = await resolveEmailAttachments(message.attachments, options.limits)
-
-      let request: CloudflareEmailConnectorRequest
-      if (connector.kind === 'rest') {
-        request = {
-          recipients,
-          restPayload: buildRestPayload(message, attachments),
-        }
-      } else if (connector.kind === 'workers') {
-        request = {
-          recipients,
-          workersPayload: buildWorkersPayload(message, attachments),
-        }
-      } else {
-        request = {
-          recipients,
-          restPayload: buildRestPayload(message, attachments),
-          workersPayload: buildWorkersPayload(message, attachments),
-        }
-      }
-
-      const result = await connector.send(request, sendOptions)
-      const accepted = [...result.delivered, ...result.queued]
-      const queuedRecipients = result.queued.length > 0 ? result.queued : undefined
-
-      if (accepted.length === 0) {
-        const permanent = result.permanentBounces.length > 0
-        return {
-          successful: false,
-          accepted,
-          rejected: result.permanentBounces,
-          errorMessages: [result.response],
-          response: result.response,
-          category: permanent ? 'recipients_rejected' : 'provider',
-          permanent,
-        }
-      }
-
-      return {
-        successful: true,
-        messageId: result.messageId ?? buildRestMessageId(message),
-        accepted,
-        rejected: result.permanentBounces,
-        response: result.response,
-        ...(queuedRecipients !== undefined ? { queued: true, queuedRecipients } : {}),
-      }
-    } catch (error) {
-      if (error instanceof CloudflareEmailConnectorError) {
-        const isValidation = isValidationError(error.cause)
-        const permanent =
-          error.status !== undefined ? isPermanentHttpStatus(error.status) : isValidation
-        return failedReceipt(error.errorMessages, {
-          rejected: error.rejected ?? recipients,
-          cause: error.cause,
-          category: isValidation ? 'validation' : 'provider',
-          permanent,
-          ...(error.status !== undefined ? { code: error.status } : {}),
-          ...(error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}),
-          ...(error.response !== undefined ? { response: error.response } : {}),
+export const CloudflareEmailAdapter = (options: CloudflareEmailAdapterOptions): EmailAdapter =>
+  preserveOneShotStreams({
+    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
+      const connector = options.connector
+      const recipients = collectRecipients(message)
+      const recipientError = getProviderRecipientError(message, recipients)
+      if (recipientError !== undefined) {
+        return failedReceipt([recipientError], {
+          category: 'validation',
+          permanent: true,
         })
       }
 
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        rejected: recipients,
-        cause: error,
-        ...classifyFetchError(error),
-      })
-    }
-  },
-})
+      if (sendOptions?.signal?.aborted) {
+        return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
+          category: 'timeout',
+          permanent: false,
+          rejected: recipients,
+        })
+      }
+
+      try {
+        const attachments = await resolveEmailAttachments(message.attachments, options.limits)
+
+        let request: CloudflareEmailConnectorRequest
+        if (connector.kind === 'rest') {
+          request = {
+            recipients,
+            restPayload: buildRestPayload(message, attachments),
+          }
+        } else if (connector.kind === 'workers') {
+          request = {
+            recipients,
+            workersPayload: buildWorkersPayload(message, attachments),
+          }
+        } else {
+          request = {
+            recipients,
+            restPayload: buildRestPayload(message, attachments),
+            workersPayload: buildWorkersPayload(message, attachments),
+          }
+        }
+
+        const result = await connector.send(request, sendOptions)
+        const accepted = [...result.delivered, ...result.queued]
+        const queuedRecipients = result.queued.length > 0 ? result.queued : undefined
+
+        if (accepted.length === 0) {
+          const permanent = result.permanentBounces.length > 0
+          return {
+            successful: false,
+            accepted,
+            rejected: result.permanentBounces,
+            errorMessages: [result.response],
+            response: result.response,
+            category: permanent ? 'recipients_rejected' : 'provider',
+            permanent,
+          }
+        }
+
+        return {
+          successful: true,
+          messageId: result.messageId ?? buildRestMessageId(message),
+          accepted,
+          rejected: result.permanentBounces,
+          response: result.response,
+          ...(queuedRecipients !== undefined ? { queued: true, queuedRecipients } : {}),
+        }
+      } catch (error) {
+        if (error instanceof CloudflareEmailConnectorError) {
+          const isValidation = isValidationError(error.cause)
+          const permanent =
+            error.status !== undefined
+              ? isPermanentProviderFailure(error.status, error.unconfirmed)
+              : error.unconfirmed || isValidation
+          return failedReceipt(error.errorMessages, {
+            rejected: error.rejected ?? recipients,
+            cause: error.cause,
+            category: isValidation ? 'validation' : 'provider',
+            permanent,
+            ...(error.status !== undefined ? { code: error.status } : {}),
+            ...(error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}),
+            ...(error.response !== undefined ? { response: error.response } : {}),
+          })
+        }
+
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          rejected: recipients,
+          cause: error,
+          ...classifyFetchError(error),
+        })
+      }
+    },
+  })

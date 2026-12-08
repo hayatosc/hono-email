@@ -150,7 +150,8 @@ export const normalizeAddressDomain = (address: string): string => {
 
   const local = address.slice(0, atIndex)
   const domain = address.slice(atIndex + 1)
-  if (!hasNonAscii(domain) || /[/\\?#:]/.test(domain)) {
+  // % is included because a URL hostname percent-decodes: %2E adds a label and %2C inserts a comma.
+  if (!hasNonAscii(domain) || /[/\\?#:%]/.test(domain)) {
     return address
   }
 
@@ -380,6 +381,10 @@ export const resolveMessageId = (message: EmailMessage): string => {
   return buildMessageId(domain)
 }
 
+const ENCODED_WORD_PATTERN = /=\?UTF-8\?B\?[A-Za-z0-9+/]*={0,2}\?=/
+
+const containsEncodedWord = (value: string): boolean => ENCODED_WORD_PATTERN.test(value)
+
 const isHeaderWhitespace = (character: string | undefined): boolean =>
   character === ' ' || character === '\t'
 
@@ -415,7 +420,7 @@ const appendFoldedHeaderSegment = (
 
   while (true) {
     const line = `${currentPrefix}${remaining}`
-    const lineContainsEncodedWord = line.includes(ENCODED_WORD_PREFIX)
+    const lineContainsEncodedWord = containsEncodedWord(line)
     const lineMaxOctets = lineContainsEncodedWord
       ? MAX_ENCODED_WORD_LINE_OCTETS
       : MAX_HEADER_LINE_OCTETS
@@ -439,8 +444,7 @@ const appendFoldedHeaderSegment = (
 
     const breakIndex = findHeaderBreak(currentPrefix, remaining, MAX_HEADER_LINE_OCTETS)
     const lineAtBreakContainsEncodedWord =
-      breakIndex >= 0 &&
-      `${currentPrefix}${remaining.slice(0, breakIndex)}`.includes(ENCODED_WORD_PREFIX)
+      breakIndex >= 0 && containsEncodedWord(`${currentPrefix}${remaining.slice(0, breakIndex)}`)
 
     if (breakIndex >= 0 && !lineAtBreakContainsEncodedWord) {
       emit(breakIndex)
@@ -508,22 +512,90 @@ const encodeRfc5987Value = (value: string): string =>
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
   )
 
-const formatFilenameDispositionParams = (filename: string): string => {
+const FOLDED_TOKEN_OCTETS = MAX_HEADER_LINE_OCTETS - 1
+// A continued section is followed by ";" before the next fold, so the token
+// itself must leave room for that semicolon and the leading fold space.
+const CONTINUED_TOKEN_OCTETS = MAX_HEADER_LINE_OCTETS - 2
+
+const formatSingleParameter = (attribute: string, filename: string): string => {
   const safeFilename = ensureSafeHeaderValue(filename, 'attachment filename')
   if (!requiresEncodedWord(safeFilename)) {
-    return `; filename=${quoteHeaderParameter(safeFilename)}`
+    return `; ${attribute}=${quoteHeaderParameter(safeFilename)}`
   }
-  const rfc5987 = encodeRfc5987Value(safeFilename)
-  return `; filename*=UTF-8''${rfc5987}`
+  return `; ${attribute}*=UTF-8''${encodeRfc5987Value(safeFilename)}`
 }
 
-const formatContentTypeNameParam = (filename: string): string => {
-  const safeFilename = ensureSafeHeaderValue(filename, 'attachment filename')
-  if (!requiresEncodedWord(safeFilename)) {
-    return `; name=${quoteHeaderParameter(safeFilename)}`
+const parameterFits = (headerPrefix: string, parameter: string): boolean => {
+  const line = `${headerPrefix}${parameter}`
+  if (textEncoder.encode(line).byteLength <= MAX_HEADER_LINE_OCTETS) {
+    return true
   }
-  const rfc5987 = encodeRfc5987Value(safeFilename)
-  return `; name*=UTF-8''${rfc5987}`
+
+  let longest = 0
+  for (const token of line.split(/[ \t]/u)) {
+    const octets = textEncoder.encode(token).byteLength
+    if (octets > longest) {
+      longest = octets
+    }
+  }
+  return longest <= FOLDED_TOKEN_OCTETS
+}
+
+const formatContinuedParameter = (attribute: string, filename: string): string => {
+  const safeFilename = ensureSafeHeaderValue(filename, 'attachment filename')
+  const atoms: string[] = []
+  for (const character of safeFilename) {
+    atoms.push(encodeRfc5987Value(character))
+  }
+
+  const parts: string[] = []
+  let atomIndex = 0
+  let section = 0
+
+  while (atomIndex < atoms.length) {
+    const charsetPrefix = section === 0 ? "UTF-8''" : ''
+    const head = `${attribute}*${section}*=${charsetPrefix}`
+    const budget = CONTINUED_TOKEN_OCTETS - head.length
+    if (budget < 1) {
+      throw new EmailValidationError(
+        `Attachment ${attribute} cannot be folded below ${MAX_HEADER_LINE_OCTETS} octets.`,
+      )
+    }
+
+    let take = 0
+    let used = 0
+    while (atomIndex + take < atoms.length) {
+      const atom = atoms[atomIndex + take] ?? ''
+      if (atom.length > budget || used + atom.length > budget) {
+        break
+      }
+      used += atom.length
+      take += 1
+    }
+    if (take === 0) {
+      throw new EmailValidationError(
+        `Attachment ${attribute} cannot be folded below ${MAX_HEADER_LINE_OCTETS} octets.`,
+      )
+    }
+
+    let chunk = ''
+    for (let offset = 0; offset < take; offset += 1) {
+      chunk += atoms[atomIndex + offset] ?? ''
+    }
+    parts.push(`${head}${chunk}`)
+    atomIndex += take
+    section += 1
+  }
+
+  return `; ${parts.join('; ')}`
+}
+
+const formatParameter = (attribute: string, filename: string, headerPrefix: string): string => {
+  const single = formatSingleParameter(attribute, filename)
+  if (parameterFits(headerPrefix, single)) {
+    return single
+  }
+  return formatContinuedParameter(attribute, filename)
 }
 
 const appendAttachmentHeaders = (lines: string[], attachment: ResolvedEmailAttachment): void => {
@@ -533,12 +605,16 @@ const appendAttachmentHeaders = (lines: string[], attachment: ResolvedEmailAttac
     'attachment contentDisposition',
   )
   const contentTypeParameters =
-    attachment.filename === undefined ? '' : formatContentTypeNameParam(attachment.filename)
+    attachment.filename === undefined
+      ? ''
+      : formatParameter('name', attachment.filename, `Content-Type: ${safeContentType}`)
   appendHeader(lines, 'Content-Type', `${safeContentType}${contentTypeParameters}`)
   appendHeader(lines, 'Content-Transfer-Encoding', 'base64')
 
   const dispositionParameters =
-    attachment.filename === undefined ? '' : formatFilenameDispositionParams(attachment.filename)
+    attachment.filename === undefined
+      ? ''
+      : formatParameter('filename', attachment.filename, `Content-Disposition: ${safeDisposition}`)
   appendHeader(lines, 'Content-Disposition', `${safeDisposition}${dispositionParameters}`)
 
   if (attachment.cid !== undefined) {

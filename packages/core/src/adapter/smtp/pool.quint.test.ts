@@ -271,6 +271,25 @@ describe('SMTP pool Quint model', () => {
     ])
     expect(presendDrop.status, presendDrop.output).toBe(1)
     expect(presendDrop.output).toContain('presendKeepsConnection')
+
+    const closeLeak = runQuint([
+      'run',
+      specPath,
+      '--main',
+      'pool_historical_close',
+      '--backend',
+      'rust',
+      '--max-samples',
+      '200',
+      '--max-steps',
+      '40',
+      '--seed',
+      '1',
+      '--invariant',
+      'closedHasNoSocket',
+    ])
+    expect(closeLeak.status, closeLeak.output).toBe(1)
+    expect(closeLeak.output).toContain('closedHasNoSocket')
   }, 180_000)
 
   test('replays Quint traces against the real pool', async () => {
@@ -374,6 +393,45 @@ describe('SMTP pool Quint model', () => {
       ],
       200,
     )
+  })
+
+  test('close during an in-flight connect leaves no socket', async () => {
+    const free = { 1: 'free', 2: 'free', 3: 'free' } as const
+    const none = { 1: 'none', 2: 'none', 3: 'none' }
+    const noOwner = { 1: 0, 2: 0, 3: 0 }
+    const empty = { 1: 'empty', 2: 'empty', 3: 'empty' }
+    await replayTrace('close-during-open', [
+      {
+        action: 'init',
+        client: 0,
+        clientPhase: { ...free },
+        outcome: { ...none },
+        owner: { ...noOwner },
+        connPhase: { ...empty },
+        closed: false,
+        presendKept: true,
+      },
+      {
+        action: 'start',
+        client: 1,
+        clientPhase: { 1: 'opening', 2: 'free', 3: 'free' },
+        outcome: { 1: 'ok', 2: 'none', 3: 'none' },
+        owner: { 1: 1, 2: 0, 3: 0 },
+        connPhase: { 1: 'opening', 2: 'empty', 3: 'empty' },
+        closed: false,
+        presendKept: true,
+      },
+      {
+        action: 'close',
+        client: 0,
+        clientPhase: { ...free },
+        outcome: { ...none },
+        owner: { ...noOwner },
+        connPhase: { ...empty },
+        closed: true,
+        presendKept: true,
+      },
+    ])
   })
 })
 
@@ -699,7 +757,13 @@ const replayTrace = async (name: string, states: View[], idleMs = HELD_IDLE_MS):
         }
         await Bun.sleep(idleMs + 50)
       } else if (after.action === 'close') {
-        await smtp.close()
+        const finished = await Promise.race([
+          smtp.close().then(() => true),
+          Bun.sleep(2_000).then(() => false),
+        ])
+        if (!finished) {
+          throw new Error(`${name} ${label} left a connect in flight`)
+        }
       } else if (after.action !== 'init') {
         throw new Error(`${name} has unknown action ${after.action}`)
       }

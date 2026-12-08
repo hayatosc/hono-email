@@ -1,4 +1,8 @@
-import { encodeAttachmentContentBase64, resolveEmailAttachments } from '../attachment'
+import {
+  encodeAttachmentContentBase64,
+  preserveOneShotStreams,
+  resolveEmailAttachments,
+} from '../attachment'
 import type {
   EmailAdapter,
   EmailAddress,
@@ -222,93 +226,94 @@ const buildFallbackMessageId = (): string => {
  * const adapter = SendGridAdapter({ apiKey: process.env.SENDGRID_API_KEY! })
  * ```
  */
-export const SendGridAdapter = (options: SendGridAdapterOptions): EmailAdapter => ({
-  async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-    const recipients = collectRecipients(message)
-    const recipientError = getProviderRecipientError(message, recipients)
-    if (recipientError !== undefined) {
-      return failedReceipt([recipientError], {
-        category: 'validation',
-        permanent: true,
-      })
-    }
-
-    if (sendOptions?.signal?.aborted) {
-      return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
-        category: 'timeout',
-        permanent: false,
-        rejected: recipients,
-      })
-    }
-
-    let payload: SendGridPayload
-    try {
-      payload = await buildPayload(message, options)
-    } catch (error) {
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        cause: error,
-        rejected: recipients,
-        ...classifyFetchError(error),
-      })
-    }
-
-    try {
-      const fetchImplementation = resolveAdapterFetch(options.fetch, 'SendGridAdapter')
-      const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-      validateApiBaseUrl(apiBaseUrl, 'SendGrid')
-      const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
-      const signal = sendOptions?.signal
-      const response = await fetchWithTimeoutAndRetry(
-        fetchImplementation,
-        `${apiBaseUrl.replace(/\/$/u, '')}/v3/mail/send`,
-        {
-          body: JSON.stringify(payload),
-          headers: {
-            Authorization: `Bearer ${options.apiKey}`,
-            'Content-Type': 'application/json',
-            'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
-          },
-          method: 'POST',
-          ...(signal !== undefined ? { signal } : {}),
-        },
-        {
-          ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
-          ...(retry !== undefined ? { retry } : {}),
-        },
-      )
-      const body = await readResponseBody(response)
-      const data = parseJsonBody(body)
-
-      if (!response.ok) {
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-        return failedReceipt(asErrorMessages(data, response, body), {
-          category: 'provider',
-          code: response.status,
-          permanent: isPermanentHttpStatus(response.status),
-          rejected: recipients,
-          response: body,
-          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+export const SendGridAdapter = (options: SendGridAdapterOptions): EmailAdapter =>
+  preserveOneShotStreams({
+    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
+      const recipients = collectRecipients(message)
+      const recipientError = getProviderRecipientError(message, recipients)
+      if (recipientError !== undefined) {
+        return failedReceipt([recipientError], {
+          category: 'validation',
+          permanent: true,
         })
       }
 
-      const messageId =
-        response.headers.get('x-message-id') ?? message.messageId ?? buildFallbackMessageId()
-
-      return {
-        successful: true,
-        accepted: recipients,
-        messageId,
-        rejected: [],
-        response: `SendGrid accepted email ${messageId}.`,
+      if (sendOptions?.signal?.aborted) {
+        return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
+          category: 'timeout',
+          permanent: false,
+          rejected: recipients,
+        })
       }
-    } catch (error) {
-      return failedReceipt([error instanceof Error ? error.message : String(error)], {
-        cause: error,
-        rejected: recipients,
-        ...classifyFetchError(error),
-      })
-    }
-  },
-})
+
+      let payload: SendGridPayload
+      try {
+        payload = await buildPayload(message, options)
+      } catch (error) {
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          cause: error,
+          rejected: recipients,
+          ...classifyFetchError(error),
+        })
+      }
+
+      try {
+        const fetchImplementation = resolveAdapterFetch(options.fetch, 'SendGridAdapter')
+        const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
+        validateApiBaseUrl(apiBaseUrl, 'SendGrid')
+        const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
+        const signal = sendOptions?.signal
+        const response = await fetchWithTimeoutAndRetry(
+          fetchImplementation,
+          `${apiBaseUrl.replace(/\/$/u, '')}/v3/mail/send`,
+          {
+            body: JSON.stringify(payload),
+            headers: {
+              Authorization: `Bearer ${options.apiKey}`,
+              'Content-Type': 'application/json',
+              'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
+            },
+            method: 'POST',
+            ...(signal !== undefined ? { signal } : {}),
+          },
+          {
+            ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+            ...(retry !== undefined ? { retry } : {}),
+          },
+        )
+        const body = await readResponseBody(response)
+        const data = parseJsonBody(body)
+
+        if (!response.ok) {
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
+          return failedReceipt(asErrorMessages(data, response, body), {
+            category: 'provider',
+            code: response.status,
+            permanent: isPermanentHttpStatus(response.status),
+            rejected: recipients,
+            response: body,
+            ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          })
+        }
+
+        const messageId =
+          response.headers.get('x-message-id') ?? message.messageId ?? buildFallbackMessageId()
+
+        return {
+          successful: true,
+          accepted: recipients,
+          messageId,
+          rejected: [],
+          response: `SendGrid accepted email ${messageId}.`,
+        }
+      } catch (error) {
+        return failedReceipt([error instanceof Error ? error.message : String(error)], {
+          cause: error,
+          rejected: recipients,
+          ...classifyFetchError(error),
+        })
+      }
+    },
+  })
 
 export default SendGridAdapter

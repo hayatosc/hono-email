@@ -544,9 +544,9 @@ describe('openSmtpSession', () => {
       recipients: ['ok@example.com', 'bad@example.com'],
       recipientRejectionPolicy: 'reject-all',
     })
-    expect(result.accepted).toEqual([])
-    expect(result.rejected).toEqual(['bad@example.com'])
     expect(result.response).toBe('SMTP rejected 1 recipient(s): bad@example.com')
+    expect(result.accepted).toEqual(['ok@example.com'])
+    expect(result.rejected).toEqual(['bad@example.com'])
     expect(result.permanent).toBe(true)
     expect(result.code).toBe(550)
     await session.close()
@@ -804,6 +804,12 @@ describe('RCPT permanence', () => {
       const label = codes.join(',')
 
       expect(result.permanent === true, label).toBe(permanent)
+      expect(result.accepted, label).toEqual(
+        codes.flatMap((code, index) => (code === 250 ? [`r${index}@example.com`] : [])),
+      )
+      expect(result.rejected, label).toEqual(
+        codes.flatMap((code, index) => (code === 250 ? [] : [`r${index}@example.com`])),
+      )
       if (rejections.some((code) => code < 500) && rejections.some((code) => code >= 500)) {
         expect(result.permanent, label).toBe(false)
       }

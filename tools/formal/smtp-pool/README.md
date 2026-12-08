@@ -15,15 +15,16 @@ Connections are `empty`, `opening`, `busy`, or `idle`. Clients are `free`, `wait
 - `presend` fails before any SMTP command and keeps the connection
 - `transport` fails during the message and destroys the connection
 
-`slots` keeps live connection ids in the order the pool stores them. An idle acquire takes
-the first idle entry. Actions are `start`, `finishOpen`, `finishSend`, `abort`, `idle`,
-and `close`.
+`slots` keeps connection ids that have joined the pool, oldest first. An idle acquire takes
+the first idle entry. A connect still in flight counts toward `maxConnections` and is not
+listed until it is busy or idle. Actions are `start`, `finishOpen`, `finishSend`, `abort`,
+`idle`, and `close`.
 
-`idle` runs only when exactly one connection is idle, so overlapping idle timers are not
-explored. A client does not start a new send while a connect opened for their aborted wait
-is still in flight, so `finishOpen(client)` names one connection. `close` does not overlap
-an in-flight connect, because `close()` does not cancel an open that has not joined the
-slot list yet.
+`idle(id)` retires one idle connection, including when several are idle and while another
+connect is in flight. A client does not start a new send while a connect opened for their
+aborted wait is still in flight, so `finishOpen(client)` names one connection. `close` may
+run during that connect. It waits for a client who already holds a socket, and it cancels
+a connect that has not joined the slot list.
 
 ## Invariants
 
@@ -34,8 +35,10 @@ slot list yet.
 - `clientAccounted`: a client is queued once, and only while they are waiting
 - `presendKeepsConnection`: a pre-send failure keeps the connection
 - `closeRejectsWaiters`: after close, nobody is still queued
+- `closedHasNoSocket`: after close, no socket is left open, including a connect that has not joined the slot list
+- `closeSettlesClients`: after close, every client is free
 - `sentInRange`: a connection's message count stays inside `maxMessages`
-- `slotsMatchPhases`: the slot list is exactly the live connections, without duplicates
+- `slotsMatchPhases`: the slot list is exactly the busy and idle connections, without duplicates
 
 `noIdleWhileWaiting` is the safety half of "a queued acquire eventually proceeds": it holds
 only when holders eventually release. The model does not claim that a client who waits
@@ -48,6 +51,10 @@ aborted stays busy, and `exclusiveUse` fails.
 
 `pool_historical_presend` sets `DISCARD_ON_PRESEND`. A pre-send failure drops the
 connection, and `presendKeepsConnection` fails.
+
+`pool_historical_close` sets `CLOSE_LEAKS_OPENING`. `close` leaves an in-flight connect
+open, and `closedHasNoSocket` fails. The shortest trace is `start(1, "ok")` then `close`:
+connection 1 is still `opening` after `closed` becomes true.
 
 ## How to run
 
@@ -64,6 +71,7 @@ The historical modules are expected to exit 1:
 ```sh
 quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_abort --backend rust --max-samples 200 --max-steps 40 --seed 1 --invariant exclusiveUse
 quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_presend --backend rust --max-samples 200 --max-steps 40 --seed 1 --invariant presendKeepsConnection
+quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_close --backend rust --max-samples 200 --max-steps 40 --seed 1 --invariant closedHasNoSocket
 ```
 
 `packages/core/src/adapter/smtp/pool.quint.test.ts` generates ITF traces
@@ -71,5 +79,6 @@ quint run tools/formal/smtp-pool/pool.qnt --main pool_historical_presend --backe
 SMTP socket. It checks the same client phases and the live-socket count. Connection ids in
 the model are not socket indexes. Random traces keep the idle timer from firing, because a
 wall-clock timeout would retire a socket while other actions are still running. One scripted
-trace uses a short timeout and waits for that single idle connection to be retired. The test
-runs as part of `bun test`.
+trace uses a short timeout and waits for that single idle connection to be retired. Another
+replays the close-during-connect counterexample: `start` then `close` must leave no socket
+open. The test runs as part of `bun test`.
