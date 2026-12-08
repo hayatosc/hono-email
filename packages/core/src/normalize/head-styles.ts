@@ -30,13 +30,17 @@ export const relocateHeadStyles = (html: string): string => {
     const token = tokens[index]
     if (token && isGeneratedHeadStyle(html, token)) {
       const element = rawTextElement(tokens, index)
-      let block = token.raw
-      for (let cursor = index + 1; cursor <= element.closeIndex; cursor += 1) {
-        block += tokens[cursor]?.raw ?? ''
+      const close = tokens[element.closeIndex]
+      // An unclosed style runs through EOF. Relocating it would swallow the rest of the document.
+      if (close?.type === 'tag' && close.closing && close.name === 'style') {
+        let block = token.raw
+        for (let cursor = index + 1; cursor <= element.closeIndex; cursor += 1) {
+          block += tokens[cursor]?.raw ?? ''
+        }
+        blocks.push(block)
+        index = element.closeIndex
+        continue
       }
-      blocks.push(block)
-      index = element.closeIndex
-      continue
     }
 
     body += token?.raw ?? ''

@@ -64,6 +64,13 @@ describe('relocateHeadStyles fallbacks', () => {
     )
   })
 
+  test('leaves an unclosed generated style where it is', () => {
+    const html =
+      '<html><head></head><body><p>Visible</p><style data-hono-email-head="true">p{color:red}</body></html>'
+
+    expect(relocateHeadStyles(html)).toBe(html)
+  })
+
   test('relocates multiple style tags', () => {
     const second = '<style data-hono-email-head="true">h1{font-size:20px}</style>'
     const result = relocateHeadStyles(`<html>${styleTag}${second}<body>hi</body></html>`)

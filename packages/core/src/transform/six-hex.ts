@@ -52,6 +52,9 @@ const expandStyleAttribute = (quoted: string): string => {
   return `${quote}${expandShortHex(value)}${quote}`
 }
 
+const CONDITIONAL_COMMENT_OPEN_PATTERN = /^\s*\[if\b[^\]]*\]>/i
+const CONDITIONAL_COMMENT_CLOSE_PATTERN = /<!\s*\[endif\]\s*$/i
+
 const expandTagStyleAttributes = (html: string, token: HtmlTagToken): string => {
   const attributeEnd = token.end - (token.selfClosing ? 2 : 1)
   const attributes = html.slice(token.nameEnd, attributeEnd)
@@ -63,6 +66,23 @@ const expandTagStyleAttributes = (html: string, token: HtmlTagToken): string => 
   )
   if (expanded === attributes) return token.raw
   return `${html.slice(token.start, token.nameEnd)}${expanded}${html.slice(attributeEnd, token.end)}`
+}
+
+const expandConditionalPayload = (raw: string): string => {
+  if (!raw.startsWith('<!--')) return raw
+  const content = raw.slice('<!--'.length, raw.endsWith('-->') ? -3 : undefined)
+  const openMatch = content.match(CONDITIONAL_COMMENT_OPEN_PATTERN)
+  if (!openMatch) return raw
+
+  const closeMatch = content.match(CONDITIONAL_COMMENT_CLOSE_PATTERN)
+  const payload = content.slice(openMatch[0].length, closeMatch?.index)
+  // A revealed conditional (`<!--[if !mso]><!-->`) has no payload; its HTML is a later token.
+  if (payload === '' || payload === '<!') return raw
+
+  const expanded = ensureSixHex(payload)
+  if (expanded === payload) return raw
+  const payloadStart = '<!--'.length + openMatch[0].length
+  return `${raw.slice(0, payloadStart)}${expanded}${raw.slice(payloadStart + payload.length)}`
 }
 
 export const ensureSixHex = (html: string): string => {
@@ -85,6 +105,11 @@ export const ensureSixHex = (html: string): string => {
 
     if (token.type === 'tag' && !token.closing) {
       result += expandTagStyleAttributes(html, token)
+      continue
+    }
+
+    if (token.type === 'comment') {
+      result += expandConditionalPayload(token.raw)
       continue
     }
 

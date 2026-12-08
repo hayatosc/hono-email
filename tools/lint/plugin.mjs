@@ -77,12 +77,37 @@ const plugin = {
             if (depth === 0) outside += character
             if (character === ']' && depth > 0) depth -= 1
           }
-          return (
+          if (
             outside.includes('><') ||
             outside.includes('</') ||
             outside.includes('<\\/') ||
             (outside.includes('<') && outside.includes('\\b'))
-          )
+          ) {
+            return true
+          }
+          for (let index = 0; index < outside.length; index += 1) {
+            if (outside[index] === '<' && /[a-z]/i.test(outside[index + 1] ?? '')) return true
+          }
+          return false
+        }
+
+        /**
+         * @param {Parameters<NonNullable<Visitor['NewExpression'] | Visitor['CallExpression']>>[0]} node
+         */
+        const reportRegExpConstructor = (node) => {
+          const pattern = node.arguments[0]
+          if (!pattern) return
+          if (
+            pattern.type === 'Literal' &&
+            typeof pattern.value === 'string' &&
+            scansTags(pattern.value)
+          ) {
+            context.report({ node, message })
+          }
+          if (pattern.type === 'TemplateLiteral') {
+            const source = pattern.quasis.map((part) => part.value.cooked ?? '').join('')
+            if (scansTags(source)) context.report({ node, message })
+          }
         }
 
         /**
@@ -103,21 +128,13 @@ const plugin = {
           },
           NewExpression(node) {
             if (node.callee.type !== 'Identifier' || node.callee.name !== 'RegExp') return
-            const pattern = node.arguments[0]
-            if (!pattern) return
-            if (
-              pattern.type === 'Literal' &&
-              typeof pattern.value === 'string' &&
-              scansTags(pattern.value)
-            ) {
-              context.report({ node, message })
-            }
-            if (pattern.type === 'TemplateLiteral') {
-              const source = pattern.quasis.map((part) => part.value.cooked ?? '').join('')
-              if (scansTags(source)) context.report({ node, message })
-            }
+            reportRegExpConstructor(node)
           },
           CallExpression(node) {
+            if (node.callee.type === 'Identifier' && node.callee.name === 'RegExp') {
+              reportRegExpConstructor(node)
+              return
+            }
             if (
               node.callee.type !== 'MemberExpression' ||
               node.callee.property.type !== 'Identifier' ||

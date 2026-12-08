@@ -59,6 +59,22 @@ describe('ensureSixHex', () => {
     expect(ensureSixHex('<a href="#abc">Jump</a>')).toBe('<a href="#abc">Jump</a>')
   })
 
+  test('expands hex inside an Outlook conditional payload', () => {
+    expect(ensureSixHex('<!--[if mso]><p style="color:#abc">Hi</p><![endif]-->')).toBe(
+      '<!--[if mso]><p style="color:#aabbcc">Hi</p><![endif]-->',
+    )
+    expect(ensureSixHex('<!--[if mso]><style>.a{color:#abc}</style><![endif]-->')).toBe(
+      '<!--[if mso]><style>.a{color:#aabbcc}</style><![endif]-->',
+    )
+  })
+
+  test('leaves ordinary comments and quoted conditionals unchanged', () => {
+    const comment = '<!-- color:#abc -->'
+    expect(ensureSixHex(comment)).toBe(comment)
+    const quoted = '<div title="<!--[if mso]><style>.a{color:#abc}</style><![endif]-->">Keep</div>'
+    expect(ensureSixHex(quoted)).toBe(quoted)
+  })
+
   test('expands hex across the whole style block when CSS parsing fails', () => {
     // css-tree's stylesheet parser recovers from malformed input, so no real
     // input makes collectCssDeclarations throw. Spy to force the fallback:

@@ -255,6 +255,9 @@ test('no-html-tag-scan rejects the historical tag scans', () =>
         'export const block = /(<style\\b[^>]*>)([\\s\\S]*?)(<\\/style>)/gi',
         'export const closeAt = (html: string) => html.indexOf("</style>")',
         'export const attribute = /\\bstyle=/',
+        'export const open = /<style>/',
+        'export const constructed = RegExp("</span>", "i")',
+        'export const allocated = new RegExp("</span>", "i")',
         '',
       ].join('\n'),
     )
@@ -269,6 +272,9 @@ test('no-html-tag-scan rejects the historical tag scans', () =>
     expect(output).toContain('historical.ts:2:')
     expect(output).toContain('historical.ts:3:')
     expect(output).toContain('historical.ts:4:')
+    expect(output).toContain('historical.ts:6:')
+    expect(output).toContain('historical.ts:7:')
+    expect(output).toContain('historical.ts:8:')
     expect(output).toContain('tokenizeHtml from packages/core/src/html-tokenizer.ts')
     expect(output).not.toContain('historical.ts:5:')
     expect(output).not.toContain('html-tokenizer.ts:')
