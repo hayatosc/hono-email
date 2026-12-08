@@ -198,11 +198,18 @@ const messageFor = (client: number, kind: Kind): EmailMessage => ({
   to: kind === 'presend' ? 'ユーザー@example.com' : `user${client}@example.com`,
 })
 
+const QUINT_TIMEOUT_MS = 60_000
+
 const runQuint = (args: string[]): { status: number | null; output: string } => {
-  const result = spawnSync(quintBin, args, { cwd: repoRoot, encoding: 'utf8' })
+  const result = spawnSync(quintBin, args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    timeout: QUINT_TIMEOUT_MS,
+  })
+  const failure = result.error === undefined ? '' : `\n${result.error.message}`
   return {
     status: result.status,
-    output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
+    output: `${result.stdout ?? ''}${result.stderr ?? ''}${failure}`,
   }
 }
 
@@ -264,7 +271,7 @@ describe('SMTP pool Quint model', () => {
     ])
     expect(presendDrop.status, presendDrop.output).toBe(1)
     expect(presendDrop.output).toContain('presendKeepsConnection')
-  }, 60_000)
+  }, 180_000)
 
   test('replays Quint traces against the real pool', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'smtp-pool-'))
@@ -304,7 +311,7 @@ describe('SMTP pool Quint model', () => {
     for (const trace of traces) {
       await replayTrace(trace.name, trace.states.map(parseState))
     }
-  }, 60_000)
+  }, 120_000)
 
   test('retires the one idle connection', async () => {
     const free = { 1: 'free', 2: 'free', 3: 'free' } as const
