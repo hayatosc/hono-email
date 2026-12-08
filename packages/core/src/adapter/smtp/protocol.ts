@@ -106,11 +106,8 @@ export class SmtpCommandError extends Error {
  */
 export class SmtpUncertainDeliveryError extends Error {
   constructor(cause: unknown) {
-    const message =
-      cause instanceof Error
-        ? cause.message
-        : 'SMTP delivery outcome is unknown after the message data was sent.'
-    super(message, { cause })
+    const detail = cause instanceof Error ? cause.message : 'the server sent no final reply'
+    super(`SMTP delivery outcome is unknown after DATA was sent: ${detail}`, { cause })
     this.name = 'SmtpUncertainDeliveryError'
   }
 }

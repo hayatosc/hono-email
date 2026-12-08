@@ -410,10 +410,13 @@ export type FailedSendReceipt = {
   rejected: string[]
   errorMessages: string[]
   /**
-   * `true` when retrying the same message cannot succeed (e.g. 5xx SMTP replies,
-   * 4xx HTTP client/validation errors, malformed addresses, header injections).
-   * `false` when the failure is transient and can be retried (e.g. 4xx SMTP greylisting,
-   * 429/5xx HTTP responses, timeouts, dropped connections).
+   * `true` when the same message must not be sent again. A retry cannot succeed
+   * (5xx SMTP replies, 4xx HTTP client/validation errors, malformed addresses,
+   * header injections), or the outcome is unknown after the payload may already
+   * have been accepted.
+   * `false` when the failure is transient and the message was not accepted
+   * (4xx SMTP greylisting, 429/5xx HTTP responses, timeouts and dropped
+   * connections before the payload was accepted).
    */
   permanent?: boolean
   /**

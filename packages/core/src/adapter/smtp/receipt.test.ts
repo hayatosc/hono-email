@@ -101,7 +101,14 @@ describe('classifySmtpFailure and failedReceipt', () => {
       category: 'timeout',
       permanent: true,
     })
-    expect(failedReceipt(error).permanent).toBe(true)
+    const receipt = failedReceipt(error)
+    if (receipt.successful) {
+      throw new Error('expected a failed receipt')
+    }
+    expect(receipt.permanent).toBe(true)
+    expect(receipt.errorMessages).toEqual([
+      'SMTP delivery outcome is unknown after DATA was sent: SMTP response timed out after 40ms.',
+    ])
   })
 
   test('classifies timeout errors as category timeout and permanent false', () => {

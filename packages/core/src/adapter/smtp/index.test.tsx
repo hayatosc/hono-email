@@ -694,6 +694,9 @@ describe('sendEmail over SMTP', () => {
     }
     expect(receipt.permanent).toBe(true)
     expect(receipt.category).toBe('timeout')
+    expect(receipt.errorMessages[0]).toContain(
+      'SMTP delivery outcome is unknown after DATA was sent',
+    )
     expect(backupSends).toBe(0)
   })
 
