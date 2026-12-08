@@ -381,11 +381,9 @@ export const resolveMessageId = (message: EmailMessage): string => {
   return buildMessageId(domain)
 }
 
-const containsEncodedWord = (value: string): boolean => {
-  const start = value.indexOf(ENCODED_WORD_PREFIX)
-  // The marker alone is ordinary text. Only a finished =?UTF-8?B?...?= word uses the 75 octet limit.
-  return start >= 0 && value.indexOf(ENCODED_WORD_SUFFIX, start + ENCODED_WORD_PREFIX.length) >= 0
-}
+const ENCODED_WORD_PATTERN = /=\?UTF-8\?B\?[A-Za-z0-9+/]*={0,2}\?=/
+
+const containsEncodedWord = (value: string): boolean => ENCODED_WORD_PATTERN.test(value)
 
 const isHeaderWhitespace = (character: string | undefined): boolean =>
   character === ' ' || character === '\t'

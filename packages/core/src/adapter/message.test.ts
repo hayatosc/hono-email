@@ -63,6 +63,12 @@ describe('buildRawEmailMessage header folding', () => {
         .find((line) => line.startsWith('Subject:'))
       expect(subjectLine, String(length)).toBe(`Subject: ${subject}`)
     }
+
+    const spaced = `=?UTF-8?B?${'a'.repeat(70)} ?= more`
+    const spacedLine = buildRawEmailMessage(createMessage({ subject: spaced }))
+      .raw.split(CRLF)
+      .find((line) => line.startsWith('Subject:'))
+    expect(spacedLine).toBe(`Subject: ${spaced}`)
   })
 
   test('raw MIME builder folds long encoded display names below the RFC 2047 line limit', () => {
