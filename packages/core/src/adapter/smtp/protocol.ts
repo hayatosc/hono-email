@@ -100,6 +100,21 @@ export class SmtpCommandError extends Error {
   }
 }
 
+/**
+ * The DATA payload was written and the server never gave a final reply.
+ * The message may already be queued, so a retry or a fallback can deliver it twice.
+ */
+export class SmtpUncertainDeliveryError extends Error {
+  constructor(cause: unknown) {
+    const message =
+      cause instanceof Error
+        ? cause.message
+        : 'SMTP delivery outcome is unknown after the message data was sent.'
+    super(message, { cause })
+    this.name = 'SmtpUncertainDeliveryError'
+  }
+}
+
 export class SmtpResponseBufferLimitError extends Error {
   readonly maxOctets: number = MAX_SMTP_RESPONSE_BUFFER_OCTETS
 
@@ -481,8 +496,16 @@ class ReusableSmtpSession implements SmtpSession {
     await this.#client.command('DATA', [354])
     const rawMessage = dotStuffMessage(options.rawMessage)
     const dataTerminator = rawMessage.endsWith(CRLF) ? `.${CRLF}` : `${CRLF}.${CRLF}`
-    await this.#client.sendRaw(`${rawMessage}${dataTerminator}`)
-    const dataResponse = await this.#client.readResponse()
+    let dataResponse: SmtpCommandResponse
+    try {
+      await this.#client.sendRaw(`${rawMessage}${dataTerminator}`)
+      dataResponse = await this.#client.readResponse()
+    } catch (error) {
+      if (error instanceof SmtpCommandError) {
+        throw error
+      }
+      throw new SmtpUncertainDeliveryError(error)
+    }
     if (!isExpectedCode(dataResponse, [250])) {
       throw new SmtpCommandError('DATA', dataResponse)
     }

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import * as smtp from '.'
 import { rejection } from '../../../../../test-utils/promise'
 import { EmailValidationError } from '../utils'
-import { SmtpCommandError } from './protocol'
+import { SmtpCommandError, SmtpUncertainDeliveryError } from './protocol'
 import { classifySmtpFailure, failedReceipt, SmtpTransportClosedError } from './receipt'
 
 describe('SmtpTransportClosedError', () => {
@@ -93,6 +93,15 @@ describe('classifySmtpFailure and failedReceipt', () => {
       code: 451,
       enhancedCode: '4.3.0',
     })
+  })
+
+  test('classifies a missing DATA reply as permanent so the message is not sent again', () => {
+    const error = new SmtpUncertainDeliveryError(new Error('SMTP response timed out after 40ms.'))
+    expect(classifySmtpFailure(error)).toEqual({
+      category: 'timeout',
+      permanent: true,
+    })
+    expect(failedReceipt(error).permanent).toBe(true)
   })
 
   test('classifies timeout errors as category timeout and permanent false', () => {

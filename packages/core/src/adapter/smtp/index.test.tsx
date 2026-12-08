@@ -12,6 +12,7 @@ import {
 } from '.'
 import { throwingRejection } from '../../../../../test-utils/promise'
 import { Body, Html, Text, sendEmail } from '../../index'
+import { FallbackAdapter } from '../fallback'
 import { resolveEmailEnvelope } from '../message'
 
 const CRLF = '\r\n'
@@ -646,6 +647,86 @@ describe('sendEmail over SMTP', () => {
     expect(failedReceipt.permanent).toBe(false)
     expect(successfulReceipt.successful).toBe(true)
     expect(mock.connectCount()).toBe(2)
+  })
+
+  test('does not fall back after DATA when the server never sends a final reply', async () => {
+    let backupSends = 0
+    const mock = createMockConnector(async (server) => {
+      await server.writeResponse('220 smtp.example.com ready\r\n')
+      expect(await server.readLine()).toBe('EHLO localhost')
+      await server.writeResponse('250 smtp.example.com\r\n')
+      expect(await server.readLine()).toBe('MAIL FROM:<sender@example.com>')
+      await server.writeResponse('250 OK\r\n')
+      expect(await server.readLine()).toBe('RCPT TO:<recipient@example.com>')
+      await server.writeResponse('250 Accepted\r\n')
+      expect(await server.readLine()).toBe('DATA')
+      await server.writeResponse('354 Continue\r\n')
+      await server.readData()
+      await Bun.sleep(200)
+    })
+
+    const smtp = new SmtpTransport({
+      connector: mock.connector,
+      hostname: 'smtp.example.com',
+      port: 25,
+      secure: false,
+      socketTimeout: 40,
+    })
+    const backup: EmailAdapter = {
+      async send() {
+        backupSends += 1
+        return {
+          successful: true,
+          accepted: ['recipient@example.com'],
+          messageId: 'backup',
+          rejected: [],
+          response: '250 backup',
+        }
+      },
+    }
+
+    const receipt = await FallbackAdapter([smtp, backup]).send(createEmailMessage('Silent final'))
+    await smtp.close()
+
+    expect(receipt.successful).toBe(false)
+    if (receipt.successful) {
+      throw new Error('Expected the SMTP send to fail closed.')
+    }
+    expect(receipt.permanent).toBe(true)
+    expect(receipt.category).toBe('timeout')
+    expect(backupSends).toBe(0)
+  })
+
+  test('falls back when the greeting times out before any message data is sent', async () => {
+    let backupSends = 0
+    const mock = createMockConnector(async () => {
+      await Bun.sleep(200)
+    })
+    const smtp = new SmtpTransport({
+      connector: mock.connector,
+      hostname: 'smtp.example.com',
+      port: 25,
+      secure: false,
+      socketTimeout: 40,
+    })
+    const backup: EmailAdapter = {
+      async send() {
+        backupSends += 1
+        return {
+          successful: true,
+          accepted: ['recipient@example.com'],
+          messageId: 'backup',
+          rejected: [],
+          response: '250 backup',
+        }
+      },
+    }
+
+    const receipt = await FallbackAdapter([smtp, backup]).send(createEmailMessage('No greeting'))
+    await smtp.close()
+
+    expect(receipt).toMatchObject({ successful: true, messageId: 'backup' })
+    expect(backupSends).toBe(1)
   })
 
   test('throws when sending after the SMTP transport is closed', async () => {

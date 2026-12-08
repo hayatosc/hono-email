@@ -1,6 +1,10 @@
 import type { EmailErrorCategory, SendEmailReceipt } from '../index'
 import { isTimeoutError, isValidationError } from '../utils'
-import { SmtpCommandError, SmtpResponseBufferLimitError } from './protocol'
+import {
+  SmtpCommandError,
+  SmtpResponseBufferLimitError,
+  SmtpUncertainDeliveryError,
+} from './protocol'
 
 export const CLOSED_TRANSPORT_ERROR_MESSAGE = 'SMTP transport is closed.'
 
@@ -32,6 +36,13 @@ export const classifySmtpFailure = (error: unknown): SmtpFailureClassification =
     return {
       category: 'smtp',
       permanent: false,
+    }
+  }
+
+  if (error instanceof SmtpUncertainDeliveryError) {
+    return {
+      category: isTimeoutError(error) || isTimeoutError(error.cause) ? 'timeout' : 'connection',
+      permanent: true,
     }
   }
 

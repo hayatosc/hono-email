@@ -46,7 +46,12 @@ export type {
 } from '../index'
 export { buildRawEmailMessage, buildRawEmailMessageAsync } from '../message'
 export { parseSmtpUrl, resolveIdleTimeout } from './options'
-export { SmtpCommandError, SmtpPreSendCommandError, SmtpResponseBufferLimitError } from './protocol'
+export {
+  SmtpCommandError,
+  SmtpPreSendCommandError,
+  SmtpResponseBufferLimitError,
+  SmtpUncertainDeliveryError,
+} from './protocol'
 export { classifySmtpFailure, SmtpTransportClosedError } from './receipt'
 export type {
   SmtpAuth,
