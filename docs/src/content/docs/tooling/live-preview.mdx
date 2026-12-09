@@ -67,6 +67,15 @@ bunx hono-email preview --dir ./emails
 | `-d, --dir <path>`  | The directory to search for email templates recursively. Defaults to `./emails`. |
 | `-p, --port <port>` | The port to run the server on. Defaults to `3000`.                               |
 
+## Preview UI controls
+
+The preview toolbar includes built-in inspection tools for each rendered template:
+
+- **HTML / HTML Source / Plain Text tabs**: Inspect the rendered email, view raw HTML with a one-click **Copy HTML** button, or check the generated plain-text fallback.
+- **Desktop / Mobile width toggle**: Switch between full-width desktop and 375px mobile viewport previews.
+- **Light / Dark preview toggle**: Force the preview iframe's color scheme and `@media (prefers-color-scheme: ...)` rules to light or dark mode independently of your OS or browser theme.
+- **HTML size badge**: Displays the rendered HTML UTF-8 byte size in KB and highlights in warning colors when the output exceeds Gmail's 102 KiB (`104,448` bytes) clipping limit.
+
 ## Interactive props schema
 
 To enable structured props editing in the preview UI, export a `previewProps` configuration object alongside your default-exported email template component.
