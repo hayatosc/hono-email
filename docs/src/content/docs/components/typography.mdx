@@ -70,12 +70,12 @@ Anchor element. Requires `href`.
 
 **Type:** `string` · **Default:** `'_blank'`
 
-## `<Button>`
+## `<LinkButton>` (`<Button>`)
 
-Call-to-action link rendered with Outlook-compatible button padding.
+Call-to-action link rendered with Outlook-compatible button padding. `<Button>` is an alias for `<LinkButton>`.
 
 ```tsx
-<Button
+<LinkButton
   href="https://example.com/confirm"
   style={{
     backgroundColor: '#111827',
@@ -85,7 +85,7 @@ Call-to-action link rendered with Outlook-compatible button padding.
   }}
 >
   Confirm your email
-</Button>
+</LinkButton>
 ```
 
 ### `href` <Badge text="Required" variant="caution" size="small" />
@@ -95,6 +95,38 @@ Call-to-action link rendered with Outlook-compatible button padding.
 ### `target` <Badge text="Optional" variant="note" size="small" />
 
 **Type:** `string` · **Default:** `'_blank'`
+
+### `vml` <Badge text="Optional" variant="note" size="small" />
+
+**Type:** `LinkButtonVmlOptions`
+
+Opt-in Outlook desktop VML `<v:roundrect>` fallback for rounded corners and fixed button dimensions in Windows Outlook (Word rendering engine). When omitted, `<LinkButton>` outputs only the lightweight `<a>` element with `mso-padding-alt`.
+
+```tsx
+<LinkButton
+  href="https://example.com/start"
+  vml={{ width: 200, height: 44, arcsize: '18%' }}
+  style={{
+    backgroundColor: '#000000',
+    color: '#ffffff',
+    borderRadius: '8px',
+    padding: '12px 24px',
+  }}
+>
+  Get Started
+</LinkButton>
+```
+
+| Field         | Type               | Description                                                                                                             |
+| ------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `width`       | `number \| string` | Required. Button width in pixels (number) or CSS length.                                                                |
+| `height`      | `number \| string` | Required. Button height in pixels (number) or CSS length.                                                               |
+| `arcsize`     | `string`           | Optional. VML corner arc ratio (e.g. `'18%'`). Defaults to deriving from inline `style.borderRadius` and `height`.      |
+| `fillcolor`   | `string`           | Optional. VML fill color. Defaults to inline `style.backgroundColor`.                                                   |
+| `strokecolor` | `string`           | Optional. VML border color. Enables stroke when provided; falls back to inline `style.borderColor` when `stroke: true`. |
+| `stroke`      | `boolean`          | Optional. Explicitly toggle VML stroke (`true` when `strokecolor` is set, otherwise `false`).                           |
+
+Note: Derived VML values read from the inline `style` prop. If you style the button with `hono/css` or `<Tailwind>`, pass `fillcolor`, `arcsize`, or `strokecolor` explicitly.
 
 ## `<Img>`
 

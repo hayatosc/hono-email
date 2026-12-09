@@ -45,6 +45,7 @@ import {
 export type {
   ButtonProps,
   FontProps,
+  LinkButtonVmlOptions,
   MarkdownCustomClassNames,
   MarkdownCustomStyles,
   MarkdownStyleMode,
