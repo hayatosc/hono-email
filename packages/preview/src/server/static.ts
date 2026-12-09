@@ -1,28 +1,8 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs'
-import { extname, isAbsolute, relative, resolve } from 'node:path'
+import { realpathSync, statSync } from 'node:fs'
+import { isAbsolute, relative, resolve } from 'node:path'
 
+import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
-
-export const STATIC_ASSET_MIME: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.avif': 'image/avif',
-  '.ico': 'image/x-icon',
-  '.bmp': 'image/bmp',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf',
-  '.otf': 'font/otf',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-  '.pdf': 'application/pdf',
-}
 
 function isPathOutsideRoot(rel: string): boolean {
   return (
@@ -41,7 +21,7 @@ function getFsErrorCode(error: unknown): string | undefined {
 export function createStaticRoutes(staticDir: string): Hono {
   const resolvedRoot = resolve(staticDir)
 
-  return new Hono().get('/static/*', (c) => {
+  return new Hono().get('/static/*', async (c, next) => {
     const rawSubpath = c.req.path.slice('/static/'.length)
     if (!rawSubpath) {
       return c.text('Not found', 404)
@@ -101,22 +81,11 @@ export function createStaticRoutes(staticDir: string): Hono {
       return c.text('Forbidden', 403)
     }
 
-    const contentType =
-      STATIC_ASSET_MIME[extname(realFile).toLowerCase()] ?? 'application/octet-stream'
-    try {
-      const body = readFileSync(realFile)
-      return new Response(body, {
-        status: 200,
-        headers: {
-          'Content-Type': contentType,
-          'X-Content-Type-Options': 'nosniff',
-        },
-      })
-    } catch (error) {
-      const code = getFsErrorCode(error)
-      return code === 'EACCES' || code === 'EPERM'
-        ? c.text('Forbidden', 403)
-        : c.text('Not found', 404)
-    }
+    c.header('X-Content-Type-Options', 'nosniff')
+    const middleware = serveStatic({
+      root: realRoot,
+      path: realRel.replaceAll('\\', '/'),
+    })
+    return await middleware(c, next)
   })
 }

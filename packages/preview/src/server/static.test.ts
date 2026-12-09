@@ -35,7 +35,7 @@ describe('createStaticRoutes', () => {
     ['/static/photo.jpeg', 'image/jpeg'],
     ['/static/anim.gif', 'image/gif'],
     ['/static/hero.webp', 'image/webp'],
-    ['/static/icon.svg', 'image/svg+xml'],
+    ['/static/icon.svg', 'image/svg+xml; charset=utf-8'],
     ['/static/images/nested.png', 'image/png'],
   ])('serves %s with Content-Type %s', async (path, expectedMime) => {
     const app = createStaticRoutes(staticDir)
