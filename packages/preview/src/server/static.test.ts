@@ -79,6 +79,21 @@ describe('createStaticRoutes', () => {
     expect(res.status).toBe(403)
     expect(await res.text()).not.toContain('top-secret')
   })
+
+  test('serves legitimate filenames starting with double dots', async () => {
+    writeFileSync(join(staticDir, '..logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const app = createStaticRoutes(staticDir)
+    const res = await app.request('/static/..logo.png')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/png')
+  })
+
+  test('returns 404 for dangling symlinks instead of throwing 500', async () => {
+    symlinkSync(join(staticDir, 'does-not-exist.png'), join(staticDir, 'dangling.png'))
+    const app = createStaticRoutes(staticDir)
+    const res = await app.request('/static/dangling.png')
+    expect(res.status).toBe(404)
+  })
 })
 
 async function getFreePort(): Promise<number> {

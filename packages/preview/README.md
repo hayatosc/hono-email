@@ -36,6 +36,7 @@ bunx hono-email preview --dir ./emails
 - `--host <host>`: The server host (defaults to `127.0.0.1`).
 - `-f, --file <path>`: A Vite config file to load into the preview server (not loaded by default, since a project's own `vite.config.*` is otherwise ignored).
 - `--tailwind <on|off|auto>`: Select email Tailwind integration (defaults to `auto`).
+- `--static-dir <path>`: Serve local static assets at `/static/*` from this directory (defaults to `<dir>/static`; pass `false` to disable).
 
 ### Tailwind Integration
 
@@ -61,6 +62,7 @@ const server = await startPreviewServer({
   dir: './emails',
   port: 3000,
   tailwind: false,
+  staticDir: './emails/static', // pass false to disable /static/*
 })
 
 // Close the server when your development process stops.

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { extname, isAbsolute, relative, resolve } from 'node:path'
 
 import { Hono } from 'hono'
@@ -22,6 +22,20 @@ export const STATIC_ASSET_MIME: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.pdf': 'application/pdf',
+}
+
+function isPathOutsideRoot(rel: string): boolean {
+  return (
+    rel === '' || rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)
+  )
+}
+
+function getFsErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const { code } = error
+    return typeof code === 'string' ? code : undefined
+  }
+  return undefined
 }
 
 export function createStaticRoutes(staticDir: string): Hono {
@@ -49,37 +63,60 @@ export function createStaticRoutes(staticDir: string): Hono {
       return c.text('Forbidden', 403)
     }
 
-    if (!existsSync(resolvedRoot) || !statSync(resolvedRoot).isDirectory()) {
-      return c.text('Not found', 404)
+    let realRoot: string
+    try {
+      if (!statSync(resolvedRoot).isDirectory()) {
+        return c.text('Not found', 404)
+      }
+      realRoot = realpathSync(resolvedRoot)
+    } catch (error) {
+      const code = getFsErrorCode(error)
+      return code === 'EACCES' || code === 'EPERM'
+        ? c.text('Forbidden', 403)
+        : c.text('Not found', 404)
     }
 
     const filePath = resolve(resolvedRoot, decodedSubpath)
     const rel = relative(resolvedRoot, filePath)
-    if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    if (isPathOutsideRoot(rel)) {
       return c.text('Forbidden', 403)
     }
 
-    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-      return c.text('Not found', 404)
+    // Resolve symlinks to ensure targets cannot escape the configured static root.
+    let realFile: string
+    try {
+      realFile = realpathSync(filePath)
+      if (!statSync(realFile).isFile()) {
+        return c.text('Not found', 404)
+      }
+    } catch (error) {
+      const code = getFsErrorCode(error)
+      return code === 'EACCES' || code === 'EPERM'
+        ? c.text('Forbidden', 403)
+        : c.text('Not found', 404)
     }
 
-    // Resolve symlinks to ensure targets cannot escape the configured static root.
-    const realRoot = realpathSync(resolvedRoot)
-    const realFile = realpathSync(filePath)
     const realRel = relative(realRoot, realFile)
-    if (realRel === '' || realRel.startsWith('..') || isAbsolute(realRel)) {
+    if (isPathOutsideRoot(realRel)) {
       return c.text('Forbidden', 403)
     }
 
     const contentType =
       STATIC_ASSET_MIME[extname(realFile).toLowerCase()] ?? 'application/octet-stream'
-    const body = readFileSync(realFile)
-    return new Response(body, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'X-Content-Type-Options': 'nosniff',
-      },
-    })
+    try {
+      const body = readFileSync(realFile)
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
+    } catch (error) {
+      const code = getFsErrorCode(error)
+      return code === 'EACCES' || code === 'EPERM'
+        ? c.text('Forbidden', 403)
+        : c.text('Not found', 404)
+    }
   })
 }
