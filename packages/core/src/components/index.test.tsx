@@ -101,6 +101,88 @@ describe('email components', () => {
     expect(html).not.toContain('<button')
   })
 
+  test('renders LinkButton without vml identically without VML markup', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <LinkButton
+            href="https://example.com"
+            style={{ backgroundColor: '#000000', color: '#ffffff', padding: '12px 20px' }}
+          >
+            Start
+          </LinkButton>
+        </Body>
+      </Html>,
+      { onWarning: 'silent' },
+    )
+
+    expect(html).not.toContain('v:roundrect')
+    expect(html).not.toContain('<!--[if !mso]><!-->')
+    expect(html).toContain('mso-padding-alt:0px')
+  })
+
+  test('renders Outlook VML roundrect fallback when vml prop is provided', async () => {
+    const result = await render(
+      <Html>
+        <Body>
+          <LinkButton
+            href="https://example.com/start?a=1&b=2"
+            vml={{ width: 200, height: 44, arcsize: '18%' }}
+            style={{
+              backgroundColor: '#000000',
+              color: '#ffffff',
+              borderRadius: '8px',
+              fontSize: '14px',
+              fontWeight: 'bold',
+            }}
+          >
+            Get Started
+          </LinkButton>
+        </Body>
+      </Html>,
+      { onWarning: 'silent' },
+    )
+
+    expect(result.html).toContain('<!--[if mso]><v:roundrect')
+    expect(result.html).toContain('href="https://example.com/start?a=1&amp;b=2"')
+    expect(result.html).toContain('style="height:44px;v-text-anchor:middle;width:200px;"')
+    expect(result.html).toContain('arcsize="18%"')
+    expect(result.html).toContain('stroke="f"')
+    expect(result.html).toContain('fillcolor="#000000"')
+    expect(result.html).toContain('<w:anchorlock/><v:textbox inset="0,0,0,0">')
+    expect(result.html).toContain(
+      '<center style="color:#ffffff;font-size:14px;font-weight:bold">Get Started</center>',
+    )
+    expect(result.html).toContain('</v:textbox></v:roundrect><![endif]--><!--[if !mso]><!-->')
+    expect(result.html).toContain('<a href="https://example.com/start?a=1&amp;b=2"')
+    expect(result.html).toContain('<!--<![endif]-->')
+    // Only the standard LinkButton default target="_blank" warning; no VML-related warnings.
+    expect(result.warnings.every((w) => w.includes("'target' attribute"))).toBe(true)
+    // Plain-text extraction excludes hidden MSO payload and keeps the link once.
+    expect(result.text.match(/Get Started/g)).toHaveLength(1)
+  })
+
+  test('derives VML arcsize from borderRadius and supports stroke options', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <LinkButton
+            href="https://example.com"
+            vml={{ width: 200, height: 44, strokecolor: '#111827' }}
+            style={{ borderRadius: '8px', color: '#111827' }}
+          >
+            Outline
+          </LinkButton>
+        </Body>
+      </Html>,
+      { onWarning: 'silent' },
+    )
+
+    expect(html).toContain('arcsize="18%"')
+    expect(html).toContain('stroke="t" strokecolor="#111827"')
+    expect(html).toContain('filled="f"')
+  })
+
   test('renders Link and preserves href with default target', async () => {
     const { html } = await render(
       <Html>

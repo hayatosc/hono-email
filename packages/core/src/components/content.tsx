@@ -270,7 +270,76 @@ export const Heading: FC<HeadingProps> = ({
   )
 }
 
-export type ButtonProps = LinkProps
+/**
+ * Opt-in VML `<v:roundrect>` fallback options for Windows Outlook desktop rendering.
+ */
+export type LinkButtonVmlOptions = {
+  /** Button width in pixels (number) or CSS length (string). */
+  width: number | string
+  /** Button height in pixels (number) or CSS length (string). */
+  height: number | string
+  /** VML corner arc ratio (for example `'18%'`). Defaults to deriving from `style.borderRadius` and `height`. */
+  arcsize?: string
+  /** VML fill color. Defaults to `style.backgroundColor`. */
+  fillcolor?: string
+  /** VML stroke color. Enables stroke when provided. */
+  strokecolor?: string
+  /** Explicitly toggle VML stroke. Defaults to `true` when `strokecolor` is set, otherwise `false`. */
+  stroke?: boolean
+}
+
+export type ButtonProps = LinkProps & {
+  /** Opt-in Outlook desktop VML `<v:roundrect>` fallback configuration. */
+  vml?: LinkButtonVmlOptions
+}
+
+const escapeHtmlAttr = (value: string): string =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+
+const sanitizeVmlCssLength = (value: number | string): string => {
+  const space = toCssSpace(value)
+  if (!space) return '0px'
+  return escapeHtmlAttr(space.replaceAll(';', ''))
+}
+
+const resolveVmlArcsize = (
+  vml: LinkButtonVmlOptions,
+  styleObject: JSX.CSSProperties,
+  vmlHeight: string,
+): string => {
+  if (vml.arcsize !== undefined) {
+    return escapeHtmlAttr(vml.arcsize.trim())
+  }
+
+  const radius = toCssSpace(
+    typeof styleObject.borderRadius === 'number' || typeof styleObject.borderRadius === 'string'
+      ? styleObject.borderRadius
+      : undefined,
+  )
+  const radiusPx = parsePxValue(radius)
+  const heightPx = parsePxValue(vmlHeight)
+  if (radiusPx > 0 && heightPx > 0) {
+    return `${Math.min(100, Math.round((radiusPx / heightPx) * 100))}%`
+  }
+
+  return '0%'
+}
+
+const pickVmlTextStyle = (styleObject: JSX.CSSProperties): JSX.CSSProperties => {
+  const textStyle: JSX.CSSProperties = {}
+  if (styleObject.color !== undefined) textStyle.color = styleObject.color
+  if (styleObject.fontFamily !== undefined) textStyle.fontFamily = styleObject.fontFamily
+  if (styleObject.fontSize !== undefined) textStyle.fontSize = styleObject.fontSize
+  if (styleObject.fontWeight !== undefined) textStyle.fontWeight = styleObject.fontWeight
+  if (styleObject.letterSpacing !== undefined) textStyle.letterSpacing = styleObject.letterSpacing
+  if (styleObject.textTransform !== undefined) textStyle.textTransform = styleObject.textTransform
+  return textStyle
+}
 
 /**
  * Link rendered with button-friendly defaults and Outlook padding support.
@@ -278,6 +347,7 @@ export type ButtonProps = LinkProps
  * @param props - Button link props.
  * @param props.href - Destination URL.
  * @param props.target - Link target. Defaults to `_blank`.
+ * @param props.vml - Optional Outlook desktop VML `<v:roundrect>` fallback configuration.
  * @returns An anchor styled as a button.
  *
  * @example
@@ -290,7 +360,13 @@ export type ButtonProps = LinkProps
  * </LinkButton>
  * ```
  */
-export const LinkButton: FC<ButtonProps> = ({ children, style, target = '_blank', ...props }) => {
+export const LinkButton: FC<ButtonProps> = ({
+  children,
+  style,
+  target = '_blank',
+  vml,
+  ...props
+}) => {
   const styleObject = styleObjectFromUnknown(style) ?? {}
   const padding = expandBoxValues(styleObject.padding, {
     Bottom: styleObject.paddingBottom,
@@ -319,6 +395,39 @@ export const LinkButton: FC<ButtonProps> = ({ children, style, target = '_blank'
     ...(padding.Bottom ? { paddingBottom: padding.Bottom } : {}),
     ...(padding.Left ? { paddingLeft: padding.Left } : {}),
   }
+
+  if (vml !== undefined) {
+    const vmlWidth = sanitizeVmlCssLength(vml.width)
+    const vmlHeight = sanitizeVmlCssLength(vml.height)
+    const arcsize = resolveVmlArcsize(vml, styleObject, vmlHeight)
+    const fillcolor =
+      vml.fillcolor ??
+      (typeof styleObject.backgroundColor === 'string' ? styleObject.backgroundColor : undefined)
+    const hasStroke = vml.stroke ?? vml.strokecolor !== undefined
+    const strokeAttr = hasStroke
+      ? vml.strokecolor !== undefined
+        ? `stroke="t" strokecolor="${escapeHtmlAttr(vml.strokecolor)}"`
+        : 'stroke="t"'
+      : 'stroke="f"'
+    const fillAttr =
+      fillcolor !== undefined ? `fillcolor="${escapeHtmlAttr(fillcolor)}"` : 'filled="f"'
+    const vmlTextStyle = pickVmlTextStyle(styleObject)
+
+    return (
+      <>
+        {raw(
+          `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${escapeHtmlAttr(props.href)}" style="height:${vmlHeight};v-text-anchor:middle;width:${vmlWidth};" arcsize="${arcsize}" ${strokeAttr} ${fillAttr}><w:anchorlock/><v:textbox inset="0,0,0,0">`,
+        )}
+        <center style={vmlTextStyle}>{children}</center>
+        {raw('</v:textbox></v:roundrect><![endif]--><!--[if !mso]><!-->')}
+        <a {...props} style={buttonStyle} target={target}>
+          {children}
+        </a>
+        {raw('<!--<![endif]-->')}
+      </>
+    )
+  }
+
   const innerTextStyle: OutlookCssProperties = {
     maxWidth: '100%',
     display: 'inline-block',
