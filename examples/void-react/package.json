@@ -9,7 +9,7 @@
     "typecheck": "void prepare && tsc --noEmit"
   },
   "dependencies": {
-    "hono": "^4.13.23",
+    "hono": "^5.0.0",
     "hono-email": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

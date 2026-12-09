@@ -26,7 +26,7 @@
     "@lezer/highlight": "^1.2.5",
     "astro": "^7.4.13",
     "codemirror": "^6.0.2",
-    "hono": "^4.13.23",
+    "hono": "^5.0.0",
     "hono-email": "workspace:*",
     "sharp": "^0.35.5",
     "sucrase": "^3.35.1",

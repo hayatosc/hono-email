@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.1179.0",
-    "hono": "^4.13.23",
+    "hono": "^5.0.0",
     "hono-email": "workspace:*"
   },
   "devDependencies": {
