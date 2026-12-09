@@ -107,6 +107,20 @@ export default function WelcomeEmail({ name, appName, trialDays }: WelcomeEmailP
 
 `definePreviewProps<Props>()` checks field names, input types, defaults, select options, and object-array item schemas against `Props`. It returns the same configuration object and may describe only a subset of the component's props. Non-string fields require an explicit `type` or a non-null default so the form can infer their input type. Object arrays also require an `item` schema; primitive lists support string values. Use JSON mode for other array element types. Existing configuration objects using `satisfies PreviewPropsConfig` remain supported.
 
+## CLI Subcommands (`check` and `export`)
+
+Running `hono-email` with no subcommand starts the preview server as before. You can also run:
+
+```sh
+# Validate and render all templates in CI
+npx hono-email check --dir ./emails --fail-on-warning
+
+# Export templates to static .html (and optional .txt) files
+npx hono-email export --dir ./emails --out ./dist/emails --pretty --plain-text
+```
+
+Both commands are also available programmatically via `checkTemplates()` and `exportTemplates()` from `@hono-email/preview`.
+
 ## Documentation
 
 For full schema documentation and advanced configurations, please check the [Documentation Site](https://hono-email.hayatosc.dev).

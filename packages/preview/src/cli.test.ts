@@ -67,10 +67,14 @@ describe('cli main command', () => {
     }
   })
 
-  test('does not fall back to preview when flags precede a subcommand', async () => {
+  test('dispatches subcommands without falling back to preview', async () => {
     const previewSpy = spyOn(preview, 'run').mockImplementation(() => {})
     const checkSpy = spyOn(check, 'run').mockImplementation(() => {})
     try {
+      await runCommand(main, { rawArgs: ['check', '--dir', './emails'] })
+      expect(checkSpy).toHaveBeenCalledTimes(1)
+      expect(previewSpy).not.toHaveBeenCalled()
+
       await runCommand(main, { rawArgs: ['--dir', './emails', 'check'] })
       expect(previewSpy).not.toHaveBeenCalled()
     } finally {

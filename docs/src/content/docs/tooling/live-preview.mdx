@@ -145,3 +145,39 @@ When templates reference inline attachments with `<Img src="cid:logo@example.com
 ### Multi-language preview (`locale`)
 
 Templates using `useLocale()` or `createTranslator()` automatically reflect the `locale` prop configured in `previewProps` or requested during rendering, allowing you to preview templates in different languages.
+
+## CLI commands (`check` and `export`)
+
+In addition to `hono-email preview` (which also runs when no subcommand is given), `@hono-email/preview` provides CI-friendly `check` and `export` commands.
+
+### `hono-email check`
+
+Discovers and renders all templates using their default `previewProps`, reports strict-mode errors and warnings (including Gmail 102 KiB / 16 KiB size warnings), and exits with code `1` on failures.
+
+```sh
+npx hono-email check --dir ./emails --fail-on-warning
+```
+
+| Option              | Description                                                                     |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `-d, --dir <path>`  | Directory containing email templates. Defaults to `./emails`.                   |
+| `--strict`          | Enable strict HTML/CSS validation. Defaults to `true` (`--no-strict` disables). |
+| `--fail-on-warning` | Exit with code `1` when any template emits warnings. Defaults to `false`.       |
+| `-f, --file <path>` | Optional Vite config file to load.                                              |
+
+### `hono-email export`
+
+Renders all templates using their default `previewProps` and writes static `.html` (and optionally `.txt`) files while preserving subdirectory structure. If any template fails to render, `export` reports all failures and exits with code `1` without writing partial output.
+
+```sh
+npx hono-email export --dir ./emails --out ./dist/emails --pretty --plain-text
+```
+
+| Option              | Description                                                                |
+| ------------------- | -------------------------------------------------------------------------- |
+| `-d, --dir <path>`  | Directory containing email templates. Defaults to `./emails`.              |
+| `-o, --out <path>`  | Output directory for exported files. Defaults to `./dist/emails`.          |
+| `--pretty`          | Pretty-print exported HTML. Defaults to `false`.                           |
+| `--plain-text`      | Also write `.txt` plain-text files alongside `.html`. Defaults to `false`. |
+| `--strict`          | Enable strict HTML/CSS validation. Defaults to `true`.                     |
+| `-f, --file <path>` | Optional Vite config file to load.                                         |
