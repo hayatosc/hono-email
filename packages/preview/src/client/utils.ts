@@ -227,7 +227,7 @@ function rewriteColorSchemeMediaQueries(css: string, dark: boolean): string {
           return trimmed
         }
         if (inactiveFeature.test(trimmed)) {
-          return 'not all'
+          return /^not\s+/i.test(trimmed) ? 'all' : 'not all'
         }
         let next = trimmed.replace(trailingActive, '').replace(leadingActive, '').trim()
         next = next.replace(activeFeature, 'all').trim()

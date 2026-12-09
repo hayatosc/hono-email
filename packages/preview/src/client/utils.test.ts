@@ -125,6 +125,19 @@ describe('applyPreviewColorScheme', () => {
     )
   })
 
+  test('preserves negation when rewriting negated color-scheme media queries', () => {
+    const html =
+      '<!DOCTYPE html><html><head><style>@media not screen and (prefers-color-scheme: dark){.light-only{color:#111}}@media not (prefers-color-scheme: light){.dark-only{color:#eee}}</style></head><body>Hi</body></html>'
+
+    const lightResult = applyPreviewColorScheme(html, false)
+    expect(lightResult).toContain('@media all{.light-only{color:#111}}')
+    expect(lightResult).toContain('@media not all{.dark-only{color:#eee}}')
+
+    const darkResult = applyPreviewColorScheme(html, true)
+    expect(darkResult).toContain('@media not screen{.light-only{color:#111}}')
+    expect(darkResult).toContain('@media all{.dark-only{color:#eee}}')
+  })
+
   test('prepends color-scheme snippet when HTML has no closing head tag', () => {
     const result = applyPreviewColorScheme('<p>Hello</p>', true)
     expect(result.startsWith('<meta name="color-scheme" content="dark">')).toBe(true)
