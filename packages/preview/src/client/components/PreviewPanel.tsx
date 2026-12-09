@@ -1,11 +1,23 @@
 /** @jsxImportSource hono/jsx/dom */
+import { useState } from 'hono/jsx/dom'
 import type { HtmlEscapedString } from 'hono/utils/html'
 
+import {
+  applyPreviewColorScheme,
+  formatHtmlSize,
+  getHtmlByteSize,
+  isOverGmailClipLimit,
+} from '../utils.js'
+
+export type PreviewTab = 'html' | 'source' | 'text'
+
 export type PreviewPanelProps = {
-  tab: 'html' | 'text'
-  onSwitchTab: (tab: 'html' | 'text') => void
+  tab: PreviewTab
+  onSwitchTab: (tab: PreviewTab) => void
   mobile: boolean
   onSetMobile: (mobile: boolean) => void
+  previewDark: boolean
+  onSetPreviewDark: (dark: boolean) => void
   html: string
   text: string
   error: string | null
@@ -19,6 +31,8 @@ export function PreviewPanel({
   onSwitchTab,
   mobile,
   onSetMobile,
+  previewDark,
+  onSetPreviewDark,
   html,
   text,
   error,
@@ -26,7 +40,24 @@ export function PreviewPanel({
   warningsOpen,
   onToggleWarnings,
 }: PreviewPanelProps): HtmlEscapedString | Promise<HtmlEscapedString> {
+  const [copied, setCopied] = useState(false)
   const hasWarnings = warnings.length > 0
+  const htmlBytes = getHtmlByteSize(html)
+  const overLimit = isOverGmailClipLimit(htmlBytes)
+  const previewSrcdoc = applyPreviewColorScheme(html, previewDark)
+
+  const handleCopySource = () => {
+    if (!html || typeof navigator === 'undefined' || !navigator.clipboard) return
+    void navigator.clipboard
+      .writeText(html)
+      .then(() => {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 1500)
+      })
+      .catch(() => {
+        setCopied(false)
+      })
+  }
 
   return (
     <div class="preview-panel">
@@ -38,35 +69,89 @@ export function PreviewPanel({
           HTML
         </button>
         <button
+          class={'tab-btn' + (tab === 'source' ? ' active' : '')}
+          onClick={() => onSwitchTab('source')}
+        >
+          HTML Source
+        </button>
+        <button
           class={'tab-btn' + (tab === 'text' ? ' active' : '')}
           onClick={() => onSwitchTab('text')}
         >
           Plain Text
         </button>
-        <div class="width-toggle" style={{ display: tab === 'html' ? '' : 'none' }}>
-          <button
-            class={'width-btn' + (!mobile ? ' active' : '')}
-            onClick={() => onSetMobile(false)}
-          >
-            Desktop
-          </button>
-          <button class={'width-btn' + (mobile ? ' active' : '')} onClick={() => onSetMobile(true)}>
-            Mobile
-          </button>
+
+        <div class="preview-controls">
+          <div class="width-toggle" style={{ display: tab === 'html' ? '' : 'none' }}>
+            <button
+              class={'width-btn' + (!mobile ? ' active' : '')}
+              onClick={() => onSetMobile(false)}
+            >
+              Desktop
+            </button>
+            <button
+              class={'width-btn' + (mobile ? ' active' : '')}
+              onClick={() => onSetMobile(true)}
+            >
+              Mobile
+            </button>
+          </div>
+          <div class="scheme-toggle" style={{ display: tab === 'html' ? '' : 'none' }}>
+            <button
+              class={'width-btn' + (!previewDark ? ' active' : '')}
+              onClick={() => onSetPreviewDark(false)}
+            >
+              Light
+            </button>
+            <button
+              class={'width-btn' + (previewDark ? ' active' : '')}
+              onClick={() => onSetPreviewDark(true)}
+            >
+              Dark
+            </button>
+          </div>
+          {html && (
+            <span
+              class={'size-badge' + (overLimit ? ' over-limit' : '')}
+              title={
+                overLimit
+                  ? `${htmlBytes.toLocaleString()} bytes — exceeds Gmail 102 KB clip limit`
+                  : `${htmlBytes.toLocaleString()} bytes (Gmail 102 KB clip limit)`
+              }
+            >
+              {formatHtmlSize(htmlBytes)}
+            </span>
+          )}
         </div>
       </div>
 
       {error && <div class="preview-error">{error}</div>}
 
       <div
-        class={'preview-content' + (mobile ? ' mobile' : '')}
+        class={'preview-content' + (mobile ? ' mobile' : '') + (previewDark ? ' dark' : '')}
         style={{ display: tab === 'html' ? '' : 'none' }}
       >
         {html ? (
-          <iframe srcdoc={html} title="preview" sandbox="" />
+          <iframe srcdoc={previewSrcdoc} title="preview" sandbox="" />
         ) : (
           <div class="empty-state">No preview</div>
         )}
+      </div>
+
+      <div class="source-view" style={{ display: tab === 'source' ? '' : 'none' }}>
+        <div class="source-toolbar">
+          <button
+            type="button"
+            class={'copy-btn' + (copied ? ' copied' : '')}
+            onClick={handleCopySource}
+            disabled={!html}
+          >
+            {copied ? 'Copied!' : 'Copy HTML'}
+          </button>
+        </div>
+        <pre class="source-content">
+          <code>{html || 'No HTML content'}</code>
+        </pre>
       </div>
 
       <pre class="text-content" style={{ display: tab === 'text' ? '' : 'none' }}>

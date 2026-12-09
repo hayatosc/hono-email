@@ -268,14 +268,40 @@ body {
   border-color: var(--border-strong);
 }
 
-.width-toggle {
+.preview-controls {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.width-toggle,
+.scheme-toggle {
   display: flex;
   gap: 2px;
   padding: 2px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+}
+
+.size-badge {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text2);
+  font-size: 11px;
+  font-weight: 500;
+  font-family: 'SF Mono', ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.size-badge.over-limit {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--error);
+  font-weight: 600;
 }
 
 .width-btn {
@@ -320,6 +346,10 @@ body {
   background: #fff;
 }
 
+.preview-content.dark {
+  background: #18181b;
+}
+
 .preview-content iframe {
   width: 100%;
   height: 100%;
@@ -335,6 +365,66 @@ body {
   max-width: 375px;
   border-radius: 12px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6);
+}
+
+.source-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.source-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  flex-shrink: 0;
+}
+
+.copy-btn {
+  padding: 4px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.copy-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.copy-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.copy-btn.copied {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.source-content {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 20px;
+  background: var(--bg);
+  color: var(--text2);
+  font-family: 'SF Mono', ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .text-content {
