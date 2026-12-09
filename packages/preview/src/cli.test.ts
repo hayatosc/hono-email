@@ -27,6 +27,7 @@ const createMockContext = (
     file,
     f: file,
     tailwind: 'auto',
+    staticDir: '',
   },
   cmd: preview,
 })
@@ -76,6 +77,11 @@ describe('cli preview command', () => {
   test('file arg is string type', () => {
     expect(preview.args).toBeDefined()
     expect(preview.args).toHaveProperty('file.type', 'string')
+  })
+
+  test('staticDir arg is string type', () => {
+    expect(preview.args).toBeDefined()
+    expect(preview.args).toHaveProperty('staticDir.type', 'string')
   })
 
   test('Tailwind selection defaults to auto and accepts on/off/auto', async () => {

@@ -16,6 +16,7 @@ import {
 import { invalidateTemplateDiscovery } from '../discovery/index.js'
 import { getLiveUpdateType } from './hmr.js'
 import { createApiRoutes } from './routes.js'
+import { createStaticRoutes } from './static.js'
 
 export type PreviewServerOptions = {
   dir: string
@@ -24,6 +25,8 @@ export type PreviewServerOptions = {
   file?: string | undefined
   /** Select email Tailwind integration; auto detects project dependencies and Tailwind configs. */
   tailwind?: boolean | 'auto' | undefined
+  /** Directory served at `/static/*` (defaults to `<dir>/static`). Pass `false` to disable. */
+  staticDir?: string | false | undefined
 }
 
 export type PreviewServer = {
@@ -207,7 +210,7 @@ export function serveStaticAsset(rootDir: string, pathname: string, res: AssetRe
 const TEMPLATE_EXTENSION = /\.(tsx|jsx)$/
 
 export async function startPreviewServer(options: PreviewServerOptions): Promise<PreviewServer> {
-  const { dir, port, host = '127.0.0.1', file, tailwind = 'auto' } = options
+  const { dir, port, host = '127.0.0.1', file, tailwind = 'auto', staticDir } = options
 
   const rootDir = process.cwd()
   const templateDir = resolve(rootDir, dir)
@@ -363,6 +366,19 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     overrideGlobalObjects: false,
   })
 
+  const resolvedStaticDir =
+    staticDir === false
+      ? null
+      : typeof staticDir === 'string' && staticDir.length > 0
+        ? resolve(rootDir, staticDir)
+        : resolve(templateDir, 'static')
+  const staticApp = resolvedStaticDir ? createStaticRoutes(resolvedStaticDir) : null
+  const staticHandler = staticApp
+    ? getRequestListener(staticApp.fetch.bind(staticApp), {
+        overrideGlobalObjects: false,
+      })
+    : null
+
   server.on('request', (req, res) => {
     const host = req.headers.host ?? 'localhost'
     const url = new URL(req.url ?? '/', `http://${host}`)
@@ -403,6 +419,11 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
 
     if (url.pathname.startsWith('/api')) {
       void honoHandler(req, res)
+      return
+    }
+
+    if (staticHandler && url.pathname.startsWith('/static/')) {
+      void staticHandler(req, res)
       return
     }
 

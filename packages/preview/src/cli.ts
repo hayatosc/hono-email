@@ -14,6 +14,7 @@ export type CliArgs = {
   host: { type: 'string'; description: string }
   file: { alias: 'f'; type: 'string'; description: string }
   tailwind: { type: 'enum'; options: ['on', 'off', 'auto']; description: string; default: 'auto' }
+  staticDir: { type: 'string'; description: string }
 }
 
 // Annotated so `defineCommand` binds its generic to `CliArgs` instead of the
@@ -46,6 +47,10 @@ const previewArgs: CliArgs = {
     description: 'Email Tailwind integration (on, off, auto)',
     default: 'auto',
   },
+  staticDir: {
+    type: 'string',
+    description: 'Static assets directory (default: <dir>/static, pass "false" to disable)',
+  },
 }
 
 export const preview: CommandDef<CliArgs> = defineCommand({
@@ -62,12 +67,19 @@ export const preview: CommandDef<CliArgs> = defineCommand({
     }
 
     try {
+      const staticDir =
+        args.staticDir === 'false'
+          ? false
+          : args.staticDir && args.staticDir.length > 0
+            ? args.staticDir
+            : undefined
       const server = await startPreviewServer({
         dir: args.dir,
         port,
         host: args.host,
         file: args.file,
         tailwind: args.tailwind === 'auto' ? 'auto' : args.tailwind === 'on',
+        ...(staticDir !== undefined ? { staticDir } : {}),
       })
 
       let shuttingDown = false
