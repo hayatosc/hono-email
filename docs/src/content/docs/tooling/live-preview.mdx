@@ -62,10 +62,11 @@ bunx hono-email preview --dir ./emails
 
 ### Options
 
-| Option              | Description                                                                      |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `-d, --dir <path>`  | The directory to search for email templates recursively. Defaults to `./emails`. |
-| `-p, --port <port>` | The port to run the server on. Defaults to `3000`.                               |
+| Option                | Description                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `-d, --dir <path>`    | The directory to search for email templates recursively. Defaults to `./emails`.                |
+| `-p, --port <port>`   | The port to run the server on. Defaults to `3000`.                                              |
+| `--static-dir <path>` | Serve local static assets at `/static/*` (defaults to `<dir>/static`; pass `false` to disable). |
 
 ## Preview UI controls
 
@@ -128,6 +129,14 @@ export const previewProps = {
   },
 } satisfies PreviewPropsConfig
 ```
+
+### Local static assets (`/static/*`)
+
+Files placed in `<dir>/static/` are served automatically at `/static/*` during preview so templates can reference local images (e.g. `<Img src="/static/logo.png" alt="Logo" />`) without setting up a separate asset server.
+
+- Override the asset directory with `--static-dir ./assets` (or `staticDir: './assets'` in `startPreviewServer`).
+- Disable static asset serving with `--static-dir false` (or `staticDir: false`).
+- Directory traversal (`..`) and symlinks escaping the configured static root are rejected.
 
 ### Inline CID images (`cid:`)
 
