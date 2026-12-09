@@ -76,6 +76,7 @@ describe('cli main command', () => {
       expect(previewSpy).not.toHaveBeenCalled()
 
       await runCommand(main, { rawArgs: ['--dir', './emails', 'check'] })
+      expect(checkSpy).toHaveBeenCalledTimes(2)
       expect(previewSpy).not.toHaveBeenCalled()
     } finally {
       checkSpy.mockRestore()
