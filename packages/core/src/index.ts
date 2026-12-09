@@ -138,7 +138,12 @@ export { buildTailwindArtifactFromCss, collectTailwindClassesFromHtml } from './
 export type { BuildTailwindArtifactFromCssOptions } from './tailwind'
 import { renderPlainText, type PlainTextRenderOptions } from './text'
 import type { EmailClient } from './validate/caniemail'
-import { validateHtml } from './validate/html'
+import { validateHtml, validateHtmlSize } from './validate/html'
+export {
+  GMAIL_HTML_SIZE_LIMIT_BYTES,
+  GMAIL_STYLE_SIZE_LIMIT_BYTES,
+  validateHtmlSize,
+} from './validate/html'
 
 /**
  * Shared HTML render options.
@@ -287,8 +292,6 @@ const renderHtml = async (
     ...tailwindWarnings.warnings,
     ...(strict ? validateHtml(html, options.warningClients ?? []) : []),
   ]
-  const dedupedWarnings = Array.from(new Set(warnings))
-  dispatchWarnings(dedupedWarnings, options.onWarning ?? 'warn')
 
   html = ensureSixHex(html)
 
@@ -307,6 +310,13 @@ const renderHtml = async (
   } else if (options.minify !== false) {
     html = minifyHtml(html)
   }
+
+  if (strict) {
+    warnings.push(...validateHtmlSize(html))
+  }
+
+  const dedupedWarnings = Array.from(new Set(warnings))
+  dispatchWarnings(dedupedWarnings, options.onWarning ?? 'warn')
 
   return { html, warnings: dedupedWarnings }
 }

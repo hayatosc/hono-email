@@ -615,3 +615,32 @@ export const validateHtml = (html: string, warningClients: EmailClient[] = []): 
 
   return Array.from(warnings)
 }
+
+const UTF8_ENCODER = new TextEncoder()
+
+export const GMAIL_HTML_SIZE_LIMIT_BYTES: number = 102 * 1024
+export const GMAIL_STYLE_SIZE_LIMIT_BYTES: number = 16 * 1024
+
+const formatKilobytes = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`
+
+export const validateHtmlSize = (html: string): string[] => {
+  const warnings: string[] = []
+  const htmlBytes = UTF8_ENCODER.encode(html).byteLength
+  if (htmlBytes > GMAIL_HTML_SIZE_LIMIT_BYTES) {
+    warnings.push(
+      `Email HTML size is ${formatKilobytes(htmlBytes)} (${htmlBytes} bytes), exceeding Gmail's ${GMAIL_HTML_SIZE_LIMIT_BYTES / 1024}KB (${GMAIL_HTML_SIZE_LIMIT_BYTES} bytes) clipping limit. Gmail will clip the message body.`,
+    )
+  }
+
+  let styleBytes = 0
+  for (const cssText of styleContentByStart(html).values()) {
+    styleBytes += UTF8_ENCODER.encode(cssText).byteLength
+  }
+  if (styleBytes > GMAIL_STYLE_SIZE_LIMIT_BYTES) {
+    warnings.push(
+      `Total <style> block size is ${formatKilobytes(styleBytes)} (${styleBytes} bytes), exceeding Gmail's ${GMAIL_STYLE_SIZE_LIMIT_BYTES / 1024}KB (${GMAIL_STYLE_SIZE_LIMIT_BYTES} bytes) limit. Gmail will strip all <style> blocks.`,
+    )
+  }
+
+  return warnings
+}

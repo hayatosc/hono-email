@@ -36,6 +36,7 @@ bunx hono-email preview --dir ./emails
 - `--host <host>`: The server host (defaults to `127.0.0.1`).
 - `-f, --file <path>`: A Vite config file to load into the preview server (not loaded by default, since a project's own `vite.config.*` is otherwise ignored).
 - `--tailwind <on|off|auto>`: Select email Tailwind integration (defaults to `auto`).
+- `--static-dir <path>`: Serve local static assets at `/static/*` from this directory (defaults to `<dir>/static`; pass `false` to disable).
 
 ### Tailwind Integration
 
@@ -61,6 +62,7 @@ const server = await startPreviewServer({
   dir: './emails',
   port: 3000,
   tailwind: false,
+  staticDir: './emails/static', // pass false to disable /static/*
 })
 
 // Close the server when your development process stops.
@@ -104,6 +106,20 @@ export default function WelcomeEmail({ name, appName, trialDays }: WelcomeEmailP
 ```
 
 `definePreviewProps<Props>()` checks field names, input types, defaults, select options, and object-array item schemas against `Props`. It returns the same configuration object and may describe only a subset of the component's props. Non-string fields require an explicit `type` or a non-null default so the form can infer their input type. Object arrays also require an `item` schema; primitive lists support string values. Use JSON mode for other array element types. Existing configuration objects using `satisfies PreviewPropsConfig` remain supported.
+
+## CLI Subcommands (`check` and `export`)
+
+Running `hono-email` with no subcommand starts the preview server as before. You can also run:
+
+```sh
+# Validate and render all templates in CI
+npx hono-email check --dir ./emails --fail-on-warning
+
+# Export templates to static .html (and optional .txt) files
+npx hono-email export --dir ./emails --out ./dist/emails --pretty --plain-text
+```
+
+Both commands are also available programmatically via `checkTemplates()` and `exportTemplates()` from `@hono-email/preview`.
 
 ## Documentation
 

@@ -62,10 +62,20 @@ bunx hono-email preview --dir ./emails
 
 ### Options
 
-| Option              | Description                                                                      |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `-d, --dir <path>`  | The directory to search for email templates recursively. Defaults to `./emails`. |
-| `-p, --port <port>` | The port to run the server on. Defaults to `3000`.                               |
+| Option                | Description                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `-d, --dir <path>`    | The directory to search for email templates recursively. Defaults to `./emails`.                |
+| `-p, --port <port>`   | The port to run the server on. Defaults to `3000`.                                              |
+| `--static-dir <path>` | Serve local static assets at `/static/*` (defaults to `<dir>/static`; pass `false` to disable). |
+
+## Preview UI controls
+
+The preview toolbar includes built-in inspection tools for each rendered template:
+
+- **HTML / HTML Source / Plain Text tabs**: Inspect the rendered email, view raw HTML with a one-click **Copy HTML** button, or check the generated plain-text fallback.
+- **Desktop / Mobile width toggle**: Switch between full-width desktop and 375px mobile viewport previews.
+- **Light / Dark preview toggle**: Force the preview iframe's color scheme and `@media (prefers-color-scheme: ...)` rules to light or dark mode independently of your OS or browser theme.
+- **HTML size badge**: Displays the rendered HTML UTF-8 byte size in KB and highlights in warning colors when the output exceeds Gmail's 102 KiB (`104,448` bytes) clipping limit.
 
 ## Interactive props schema
 
@@ -120,6 +130,14 @@ export const previewProps = {
 } satisfies PreviewPropsConfig
 ```
 
+### Local static assets (`/static/*`)
+
+Files placed in `<dir>/static/` are served automatically at `/static/*` during preview so templates can reference local images (e.g. `<Img src="/static/logo.png" alt="Logo" />`) without setting up a separate asset server.
+
+- Override the asset directory with `--static-dir ./assets` (or `staticDir: './assets'` in `startPreviewServer`).
+- Disable static asset serving with `--static-dir false` (or `staticDir: false`).
+- Directory traversal (`..`) and symlinks escaping the configured static root are rejected.
+
 ### Inline CID images (`cid:`)
 
 When templates reference inline attachments with `<Img src="cid:logo@example.com" />`, the preview server automatically transforms `cid:...` references into base64 `data:` URLs so the browser can display inline attachments correctly without broken images.
@@ -127,3 +145,39 @@ When templates reference inline attachments with `<Img src="cid:logo@example.com
 ### Multi-language preview (`locale`)
 
 Templates using `useLocale()` or `createTranslator()` automatically reflect the `locale` prop configured in `previewProps` or requested during rendering, allowing you to preview templates in different languages.
+
+## CLI commands (`check` and `export`)
+
+In addition to `hono-email preview` (which also runs when no subcommand is given), `@hono-email/preview` provides CI-friendly `check` and `export` commands.
+
+### `hono-email check`
+
+Discovers and renders all templates using their default `previewProps`, reports strict-mode errors and warnings (including Gmail 102 KiB / 16 KiB size warnings), and exits with code `1` on failures.
+
+```sh
+npx hono-email check --dir ./emails --fail-on-warning
+```
+
+| Option              | Description                                                                     |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `-d, --dir <path>`  | Directory containing email templates. Defaults to `./emails`.                   |
+| `--strict`          | Enable strict HTML/CSS validation. Defaults to `true` (`--no-strict` disables). |
+| `--fail-on-warning` | Exit with code `1` when any template emits warnings. Defaults to `false`.       |
+| `-f, --file <path>` | Optional Vite config file to load.                                              |
+
+### `hono-email export`
+
+Renders all templates using their default `previewProps` and writes static `.html` (and optionally `.txt`) files while preserving subdirectory structure. If any template fails to render, `export` reports all failures and exits with code `1` without writing partial output.
+
+```sh
+npx hono-email export --dir ./emails --out ./dist/emails --pretty --plain-text
+```
+
+| Option              | Description                                                                |
+| ------------------- | -------------------------------------------------------------------------- |
+| `-d, --dir <path>`  | Directory containing email templates. Defaults to `./emails`.              |
+| `-o, --out <path>`  | Output directory for exported files. Defaults to `./dist/emails`.          |
+| `--pretty`          | Pretty-print exported HTML. Defaults to `false`.                           |
+| `--plain-text`      | Also write `.txt` plain-text files alongside `.html`. Defaults to `false`. |
+| `--strict`          | Enable strict HTML/CSS validation. Defaults to `true`.                     |
+| `-f, --file <path>` | Optional Vite config file to load.                                         |

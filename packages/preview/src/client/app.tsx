@@ -16,7 +16,7 @@ import { render, useState, useEffect, useCallback, useRef } from 'hono/jsx/dom'
 
 type TemplateSummary = { name: string }
 import type { PropsSchema } from '../props/index.js'
-import { PreviewPanel } from './components/PreviewPanel.js'
+import { PreviewPanel, type PreviewTab } from './components/PreviewPanel.js'
 import { PropsForm } from './components/PropsForm.js'
 import { TemplateList } from './components/TemplateList.js'
 import { getApiErrorMessage, handleLiveUpdate } from './utils.js'
@@ -52,8 +52,9 @@ function App() {
   const [selected, setSelected] = useState<string | null>(null)
   const [schema, setSchema] = useState<PropsSchema>({})
   const [propValues, setPropValues] = useState<Record<string, unknown>>({})
-  const [tab, setTab] = useState<'html' | 'text'>('html')
+  const [tab, setTab] = useState<PreviewTab>('html')
   const [mobile, setMobile] = useState(false)
+  const [previewDark, setPreviewDark] = useState(false)
   const [mode, setMode] = useState<'form' | 'json'>('form')
   const [html, setHtml] = useState('')
   const [text, setText] = useState('')
@@ -342,6 +343,8 @@ function App() {
           onSwitchTab={setTab}
           mobile={mobile}
           onSetMobile={setMobile}
+          previewDark={previewDark}
+          onSetPreviewDark={setPreviewDark}
           html={html}
           text={text}
           error={error}

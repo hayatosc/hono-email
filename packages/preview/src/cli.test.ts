@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { parseArgs, runCommand, type CommandContext } from 'citty'
 
 import { throwingRejection } from '../../../test-utils/promise'
-import { type CliArgs, main, preview } from './cli'
+import { check, type CliArgs, exportCommand, main, preview } from './cli'
 
 type MockCommandContext = CommandContext<CliArgs>
 
@@ -27,6 +27,7 @@ const createMockContext = (
     file,
     f: file,
     tailwind: 'auto',
+    staticDir: '',
   },
   cmd: preview,
 })
@@ -37,8 +38,50 @@ describe('cli main command', () => {
     expect(main.meta).toHaveProperty('name', 'hono-email')
   })
 
-  test('registers the preview subcommand', () => {
+  test('registers preview, check, and export subcommands', () => {
     expect(main.subCommands).toHaveProperty('preview')
+    expect(main.subCommands).toHaveProperty('check')
+    expect(main.subCommands).toHaveProperty('export')
+  })
+
+  test('check and export subcommands expose expected args', () => {
+    expect(check.meta).toHaveProperty('name', 'check')
+    expect(check.args).toHaveProperty('dir.default', './emails')
+    expect(check.args).toHaveProperty('strict.default', true)
+    expect(check.args).toHaveProperty('failOnWarning.default', false)
+
+    expect(exportCommand.meta).toHaveProperty('name', 'export')
+    expect(exportCommand.args).toHaveProperty('dir.default', './emails')
+    expect(exportCommand.args).toHaveProperty('out.default', './dist/emails')
+    expect(exportCommand.args).toHaveProperty('pretty.default', false)
+    expect(exportCommand.args).toHaveProperty('plainText.default', false)
+  })
+
+  test('runs preview by default when invoked without a subcommand', async () => {
+    const previewSpy = spyOn(preview, 'run').mockImplementation(() => {})
+    try {
+      await runCommand(main, { rawArgs: ['--dir', './emails'] })
+      expect(previewSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      previewSpy.mockRestore()
+    }
+  })
+
+  test('dispatches subcommands without falling back to preview', async () => {
+    const previewSpy = spyOn(preview, 'run').mockImplementation(() => {})
+    const checkSpy = spyOn(check, 'run').mockImplementation(() => {})
+    try {
+      await runCommand(main, { rawArgs: ['check', '--dir', './emails'] })
+      expect(checkSpy).toHaveBeenCalledTimes(1)
+      expect(previewSpy).not.toHaveBeenCalled()
+
+      await runCommand(main, { rawArgs: ['--dir', './emails', 'check'] })
+      expect(checkSpy).toHaveBeenCalledTimes(2)
+      expect(previewSpy).not.toHaveBeenCalled()
+    } finally {
+      checkSpy.mockRestore()
+      previewSpy.mockRestore()
+    }
   })
 })
 
@@ -76,6 +119,11 @@ describe('cli preview command', () => {
   test('file arg is string type', () => {
     expect(preview.args).toBeDefined()
     expect(preview.args).toHaveProperty('file.type', 'string')
+  })
+
+  test('staticDir arg is string type', () => {
+    expect(preview.args).toBeDefined()
+    expect(preview.args).toHaveProperty('staticDir.type', 'string')
   })
 
   test('Tailwind selection defaults to auto and accepts on/off/auto', async () => {
