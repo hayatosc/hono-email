@@ -2,7 +2,7 @@
 
 An example using `hono-email` in a Cloudflare Workers environment.
 
-- Hono
+- Hono v5 (`defineHandler` from `hono/handler`)
 - Vite
 - Cloudflare plugin
   - Using Cloudflare Email Sending

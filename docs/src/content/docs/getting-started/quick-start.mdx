@@ -9,34 +9,34 @@ This guide shows how to create a minimal email template and render it to HTML an
 
 ## Installation
 
-Install the core package:
+Install the core package together with `hono`:
 
 <Tabs syncKey="package-manager">
   <TabItem label="npm">
 
     ```sh
-    npm i hono-email
+    npm i hono-email hono
     ```
 
   </TabItem>
   <TabItem label="yarn">
 
     ```sh
-    yarn add hono-email
+    yarn add hono-email hono
     ```
 
   </TabItem>
   <TabItem label="pnpm">
 
     ```sh
-    pnpm add hono-email
+    pnpm add hono-email hono
     ```
 
   </TabItem>
   <TabItem label="bun">
 
     ```sh
-    bun i hono-email
+    bun i hono-email hono
     ```
 
   </TabItem>
@@ -86,6 +86,30 @@ const { html, text, warnings } = await render(<WelcomeEmail />, {
 - `warnings` — compatibility warnings collected during rendering.
 
 Strict mode is enabled by default. If the JSX contains markup or CSS that is risky for email clients, `render()` throws or warns depending on the configuration.
+
+## Use in a Hono v5 route
+
+You can combine `render()` or `sendEmail()` with Hono v5's `defineHandler()` from `hono/handler`:
+
+```tsx
+import { Hono } from 'hono'
+import { defineHandler } from 'hono/handler'
+import { render } from 'hono-email'
+
+import WelcomeEmail from './emails/welcome'
+
+const app = new Hono()
+
+app.get(
+  '/preview/welcome',
+  defineHandler(async () => {
+    const { html } = await render(<WelcomeEmail />)
+    return html
+  }),
+)
+
+export default app
+```
 
 ## Next steps
 

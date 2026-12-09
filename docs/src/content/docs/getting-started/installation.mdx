@@ -5,38 +5,55 @@ description: Install hono-email and optional packages.
 
 import { Tabs, TabItem } from '@astrojs/starlight/components'
 
-Install the core package with your preferred package manager.
+Install the core package together with `hono` using your preferred package manager.
 
 <Tabs syncKey="package-manager">
   <TabItem label="npm">
 
     ```sh
-    npm i hono-email
+    npm i hono-email hono
     ```
 
   </TabItem>
   <TabItem label="yarn">
 
     ```sh
-    yarn add hono-email
+    yarn add hono-email hono
     ```
 
   </TabItem>
   <TabItem label="pnpm">
 
     ```sh
-    pnpm add hono-email
+    pnpm add hono-email hono
     ```
 
   </TabItem>
   <TabItem label="bun">
 
     ```sh
-    bun i hono-email
+    bun i hono-email hono
     ```
 
   </TabItem>
 </Tabs>
+
+## Requirements
+
+- **Hono**: `hono` v5 (`^5.0.0`) or v4.5+ (`^4.5.0`) as a peer dependency.
+- **Node.js**: `22.12` or newer when using Hono v5 (ESM only).
+- **TypeScript**: Configure `jsxImportSource` for `hono/jsx` and use a modern `moduleResolution` (`"bundler"`, `"node16"`, or `"nodenext"` — Hono v5 is ESM-only and cannot resolve subpaths such as `hono/jsx` or `hono/css` under `"node"`):
+
+```json
+{
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx"
+  }
+}
+```
 
 ## Optional packages
 
