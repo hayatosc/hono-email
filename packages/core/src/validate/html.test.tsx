@@ -756,7 +756,7 @@ describe('Gmail size limits', () => {
   })
 
   test('measures multibyte UTF-8 characters by byte length rather than string length', () => {
-    // Each Japanese character is 3 UTF-8 bytes; 35,000 chars = 105,000 bytes > 102,400 bytes.
+    // Each Japanese character is 3 UTF-8 bytes; 35,000 chars = 105,000 bytes > 104,448 bytes (102 KiB).
     const html = `<!DOCTYPE html><html><body><p>${'あ'.repeat(35_000)}</p></body></html>`
     expect(html.length).toBeLessThan(GMAIL_HTML_SIZE_LIMIT_BYTES)
     const warnings = validateHtmlSize(html)
