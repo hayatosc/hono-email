@@ -3,8 +3,13 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { raw } from 'hono/html'
 
 import { throwingRejection } from '../../../../test-utils/promise'
-import { render, type RenderResult } from '../index'
-import { validateHtml } from './html'
+import { Body, Head, Html, render, Text, type RenderResult } from '../index'
+import {
+  GMAIL_HTML_SIZE_LIMIT_BYTES,
+  GMAIL_STYLE_SIZE_LIMIT_BYTES,
+  validateHtml,
+  validateHtmlSize,
+} from './html'
 
 const withWarnSpy = async (
   run: () => Promise<RenderResult>,
@@ -719,5 +724,93 @@ describe('render strict mode', () => {
     expect(warnings.some((w) => w.includes('Raw <style> tags are not automatically inlined'))).toBe(
       true,
     )
+  })
+})
+
+describe('Gmail size limits', () => {
+  test('warns when final HTML exceeds 102KB and throws with onWarning: error', async () => {
+    const largeText = 'a'.repeat(GMAIL_HTML_SIZE_LIMIT_BYTES + 1024)
+    const result = await render(
+      <Html>
+        <Body>
+          <Text>{largeText}</Text>
+        </Body>
+      </Html>,
+      { onWarning: 'silent' },
+    )
+
+    expect(result.warnings.some((w) => w.includes("Gmail's 102KB"))).toBe(true)
+
+    expect(
+      await throwingRejection(
+        render(
+          <Html>
+            <Body>
+              <Text>{largeText}</Text>
+            </Body>
+          </Html>,
+          { onWarning: 'error' },
+        ),
+      ),
+    ).toThrow("Gmail's 102KB")
+  })
+
+  test('measures multibyte UTF-8 characters by byte length rather than string length', () => {
+    // Each Japanese character is 3 UTF-8 bytes; 35,000 chars = 105,000 bytes > 102,400 bytes.
+    const html = `<!DOCTYPE html><html><body><p>${'あ'.repeat(35_000)}</p></body></html>`
+    expect(html.length).toBeLessThan(GMAIL_HTML_SIZE_LIMIT_BYTES)
+    const warnings = validateHtmlSize(html)
+    expect(warnings.some((w) => w.includes("Gmail's 102KB"))).toBe(true)
+  })
+
+  test('does not warn when HTML is at or under 102KB', () => {
+    const prefix = '<!DOCTYPE html><html><body>'
+    const suffix = '</body></html>'
+    const exact = `${prefix}${'a'.repeat(GMAIL_HTML_SIZE_LIMIT_BYTES - prefix.length - suffix.length)}${suffix}`
+    expect(validateHtmlSize(exact)).toEqual([])
+  })
+
+  test('warns when total <style> block size exceeds 16KB across multiple style tags', async () => {
+    const chunk = `.a{color:#111111;}` // 18 bytes
+    const cssA = chunk.repeat(500) // 9,000 bytes
+    const cssB = chunk.repeat(500) // 9,000 bytes -> 18,000 bytes total > 16,384 bytes
+    const result = await render(
+      <Html>
+        <Head>
+          <style data-hono-email-head="true">{cssA}</style>
+          <style data-hono-email-head="true">{cssB}</style>
+        </Head>
+        <Body>
+          <Text>Hello</Text>
+        </Body>
+      </Html>,
+      { onWarning: 'silent' },
+    )
+
+    expect(result.warnings.some((w) => w.includes("Gmail's 16KB"))).toBe(true)
+  })
+
+  test('ignores <style> blocks inside HTML comments when measuring style size', () => {
+    const commentedStyle = `<style>${'a'.repeat(GMAIL_STYLE_SIZE_LIMIT_BYTES + 100)}</style>`
+    const html = `<!DOCTYPE html><html><head><!-- ${commentedStyle} --></head><body><p>ok</p></body></html>`
+    expect(validateHtmlSize(html)).toEqual([])
+  })
+
+  test('does not emit size warnings when strict is false', async () => {
+    const largeText = 'a'.repeat(GMAIL_HTML_SIZE_LIMIT_BYTES + 1024)
+    const largeCss = `.a{color:#111111;}`.repeat(1000)
+    const result = await render(
+      <Html>
+        <Head>
+          <style data-hono-email-head="true">{largeCss}</style>
+        </Head>
+        <Body>
+          <Text>{largeText}</Text>
+        </Body>
+      </Html>,
+      { strict: false, onWarning: 'silent' },
+    )
+
+    expect(result.warnings).toEqual([])
   })
 })
