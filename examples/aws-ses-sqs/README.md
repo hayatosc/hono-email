@@ -18,7 +18,7 @@ bun run --filter hono-email-aws-ses-sqs-example test:runtime
 
 The bundle is `examples/aws-ses-sqs/dist/handler.mjs` and includes the SDK.
 The build also copies `htmlrewriter` and its WebAssembly asset into `dist/node_modules`.
-Package the entire contents of `dist/` at the root of your Lambda deployment archive and set the handler to `handler.handler` on Node.js 22.12 or newer.
+Package the entire contents of `dist/` at the root of your Lambda deployment archive and set the handler to `handler.handler` on Node.js 22 or newer.
 
 ## AWS configuration
 

@@ -17,11 +17,9 @@ Full documentation is available at [hono-email.hayatosc.dev](https://hono-email.
 
 ## Setup
 
-Hono 4.5+ or Hono v5 (`^4.5.0 || ^5.0.0`) is required. When using Hono v5 (ESM
-only), use Node.js 22.12 or newer and set TypeScript `moduleResolution` to
-`"bundler"`, `"node16"`, or `"nodenext"`. CI verifies `hono/css` with the
-minimum supported version, the development version, and the latest Hono release
-using isolated consumers of the built package.
+Hono 4.5 or newer is required. CI verifies `hono/css` with the minimum supported
+version, the development version, and the latest Hono release using isolated
+consumers of the built package.
 
 ```sh
 npm i hono-email
