@@ -272,19 +272,23 @@ export const Heading: FC<HeadingProps> = ({
 
 /**
  * Opt-in VML `<v:roundrect>` fallback options for Windows Outlook desktop rendering.
+ *
+ * Derived values (`arcsize`, `fillcolor`, `strokecolor`, and `<center>` text styles) are read
+ * from the inline `style` prop. If you style the button via `hono/css` or `<Tailwind>` classes,
+ * pass `fillcolor` / `arcsize` / `strokecolor` (or inline `style`) explicitly.
  */
 export type LinkButtonVmlOptions = {
   /** Button width in pixels (number) or CSS length (string). */
   width: number | string
   /** Button height in pixels (number) or CSS length (string). */
   height: number | string
-  /** VML corner arc ratio (for example `'18%'`). Defaults to deriving from `style.borderRadius` and `height`. */
+  /** VML corner arc ratio (for example `'18%'`). Defaults to deriving from `style.borderRadius` and `height` (px). */
   arcsize?: string
   /** VML fill color. Defaults to `style.backgroundColor`. */
   fillcolor?: string
-  /** VML stroke color. Enables stroke when provided. */
+  /** VML stroke color. Defaults to `style.borderColor` when `stroke: true`. Enables stroke when provided. */
   strokecolor?: string
-  /** Explicitly toggle VML stroke. Defaults to `true` when `strokecolor` is set, otherwise `false`. */
+  /** Explicitly toggle VML stroke. Defaults to `true` when `strokecolor` is set, otherwise `false`. When `true` without a color, Outlook uses its default stroke color. */
   stroke?: boolean
 }
 
@@ -313,15 +317,16 @@ const resolveVmlArcsize = (
   vmlHeight: string,
 ): string => {
   if (vml.arcsize !== undefined) {
-    return escapeHtmlAttr(vml.arcsize.trim())
+    return escapeHtmlAttr(vml.arcsize.trim().replaceAll(';', ''))
   }
 
-  const radius = toCssSpace(
+  const radiusRaw = toCssSpace(
     typeof styleObject.borderRadius === 'number' || typeof styleObject.borderRadius === 'string'
       ? styleObject.borderRadius
       : undefined,
   )
-  const radiusPx = parsePxValue(radius)
+  const firstRadiusToken = radiusRaw?.split(/\s+/)[0]
+  const radiusPx = parsePxValue(firstRadiusToken)
   const heightPx = parsePxValue(vmlHeight)
   if (radiusPx > 0 && heightPx > 0) {
     return `${Math.min(100, Math.round((radiusPx / heightPx) * 100))}%`
@@ -403,20 +408,24 @@ export const LinkButton: FC<ButtonProps> = ({
     const fillcolor =
       vml.fillcolor ??
       (typeof styleObject.backgroundColor === 'string' ? styleObject.backgroundColor : undefined)
+    const resolvedStrokeColor =
+      vml.strokecolor ??
+      (typeof styleObject.borderColor === 'string' ? styleObject.borderColor : undefined)
     const hasStroke = vml.stroke ?? vml.strokecolor !== undefined
     const strokeAttr = hasStroke
-      ? vml.strokecolor !== undefined
-        ? `stroke="t" strokecolor="${escapeHtmlAttr(vml.strokecolor)}"`
+      ? resolvedStrokeColor !== undefined
+        ? `stroke="t" strokecolor="${escapeHtmlAttr(resolvedStrokeColor)}"`
         : 'stroke="t"'
       : 'stroke="f"'
     const fillAttr =
       fillcolor !== undefined ? `fillcolor="${escapeHtmlAttr(fillcolor)}"` : 'filled="f"'
     const vmlTextStyle = pickVmlTextStyle(styleObject)
+    const safeHref = typeof props.href === 'string' ? escapeHtmlAttr(props.href) : ''
 
     return (
       <>
         {raw(
-          `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${escapeHtmlAttr(props.href)}" style="height:${vmlHeight};v-text-anchor:middle;width:${vmlWidth};" arcsize="${arcsize}" ${strokeAttr} ${fillAttr}><w:anchorlock/><v:textbox inset="0,0,0,0">`,
+          `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${safeHref}" style="height:${vmlHeight};v-text-anchor:middle;width:${vmlWidth};" arcsize="${arcsize}" ${strokeAttr} ${fillAttr}><w:anchorlock/><v:textbox inset="0,0,0,0">`,
         )}
         <center style={vmlTextStyle}>{children}</center>
         {raw('</v:textbox></v:roundrect><![endif]--><!--[if !mso]><!-->')}

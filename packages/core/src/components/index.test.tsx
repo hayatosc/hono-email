@@ -183,6 +183,50 @@ describe('email components', () => {
     expect(html).toContain('filled="f"')
   })
 
+  test('handles multi-value borderRadius, borderColor stroke fallback, arcsize sanitization, and missing runtime href', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <LinkButton
+            href="https://example.com"
+            vml={{ width: 200, height: 44, stroke: true }}
+            style={{ borderRadius: '8px 4px', borderColor: '#334155', color: '#111827' }}
+          >
+            Multi
+          </LinkButton>
+          <LinkButton href="https://example.com" vml={{ width: 200, height: 44, arcsize: '20%;' }}>
+            Sanitized
+          </LinkButton>
+        </Body>
+      </Html>,
+      { onWarning: 'silent' },
+    )
+
+    expect(html).toContain('arcsize="18%"')
+    expect(html).toContain('stroke="t" strokecolor="#334155"')
+    expect(html).toContain('arcsize="20%"')
+
+    // Missing runtime href should reach strict validator instead of throwing TypeError.
+    const unsafeProps = { href: '', vml: { width: 200, height: 44 } }
+    Reflect.deleteProperty(unsafeProps, 'href')
+    let caught: unknown
+    try {
+      await render(
+        <Html>
+          <Body>
+            <LinkButton {...unsafeProps}>Missing href</LinkButton>
+          </Body>
+        </Html>,
+      )
+    } catch (err) {
+      caught = err
+    }
+    if (!(caught instanceof Error)) {
+      throw new Error('Expected strict validation error')
+    }
+    expect(caught.message).not.toContain('Cannot read properties')
+  })
+
   test('renders Link and preserves href with default target', async () => {
     const { html } = await render(
       <Html>
