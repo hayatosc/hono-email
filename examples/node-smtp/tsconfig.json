@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "isolatedDeclarations": false,
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx",
     "types": ["node"],

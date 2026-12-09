@@ -3,6 +3,7 @@ import { sendEmail, type EmailAddress } from 'hono-email'
 import { CloudflareEmailAdapter } from 'hono-email/cloudflare'
 import WorkersConnector, { type CloudflareEmailBinding } from 'hono-email/cloudflare/workers'
 import { env } from 'hono/adapter'
+import { defineHandler } from 'hono/handler'
 
 import {
   createWelcomeEmailInput,
@@ -183,76 +184,74 @@ const renderComposerPage = ({ form, status }: ComposerPageData) => {
   )
 }
 
-app.get('/', async (c) => c.html(renderComposerPage({ form: toWelcomeFormState() })))
+app.get(
+  '/',
+  defineHandler(() => renderComposerPage({ form: toWelcomeFormState() })),
+)
 
-app.post('/send', async (c) => {
-  const form = formDataToWelcomeFormState(await c.req.formData())
-  const emailEnv = env<AppBindings>(c)
+app.post(
+  '/send',
+  defineHandler<{ Bindings: AppBindings }>(async (c) => {
+    const form = formDataToWelcomeFormState(await c.req.formData())
+    const emailEnv = env<AppBindings>(c)
 
-  if (!emailEnv.EMAIL || !emailEnv.EMAIL_FROM) {
-    return c.html(
-      renderComposerPage({
+    if (!emailEnv.EMAIL || !emailEnv.EMAIL_FROM) {
+      c.status(501)
+      return renderComposerPage({
         form,
         status: {
           message:
             'EMAIL binding or EMAIL_FROM is missing. Update examples/cloudflare-vite-tailwind/wrangler.jsonc.',
           tone: 'error',
         },
-      }),
-      501,
-    )
-  }
+      })
+    }
 
-  const to = toRecipient(form.to)
+    const to = toRecipient(form.to)
 
-  if (!to) {
-    return c.html(
-      renderComposerPage({
+    if (!to) {
+      c.status(400)
+      return renderComposerPage({
         form,
         status: {
           message: '`to` is required. You can pass multiple recipients separated by commas.',
           tone: 'error',
         },
-      }),
-      400,
-    )
-  }
+      })
+    }
 
-  const email = createWelcomeEmailInput(form)
-  const receipt = await sendEmail({
-    adapter: CloudflareEmailAdapter({ connector: WorkersConnector }),
-    from: toFromAddress(emailEnv.EMAIL_FROM, emailEnv.EMAIL_FROM_NAME),
-    jsx: <WelcomeEmail {...email} />,
-    subject: email.subject,
-    to,
-  })
+    const email = createWelcomeEmailInput(form)
+    const receipt = await sendEmail({
+      adapter: CloudflareEmailAdapter({ connector: WorkersConnector }),
+      from: toFromAddress(emailEnv.EMAIL_FROM, emailEnv.EMAIL_FROM_NAME),
+      jsx: <WelcomeEmail {...email} />,
+      subject: email.subject,
+      to,
+    })
 
-  if (!receipt.successful) {
-    return c.html(
-      renderComposerPage({
+    if (!receipt.successful) {
+      c.status(502)
+      return renderComposerPage({
         form,
         status: {
           message: receipt.errorMessages.join(' / '),
           tone: 'error',
         },
-      }),
-      502,
-    )
-  }
+      })
+    }
 
-  const statusMessage = receipt.queued
-    ? `Accepted successfully. ${receipt.queuedRecipients?.length ?? 0} recipient(s) queued.`
-    : 'Sent successfully.'
+    const statusMessage = receipt.queued
+      ? `Accepted successfully. ${receipt.queuedRecipients?.length ?? 0} recipient(s) queued.`
+      : 'Sent successfully.'
 
-  return c.html(
-    renderComposerPage({
+    return renderComposerPage({
       form,
       status: {
         message: statusMessage,
         tone: 'success',
       },
-    }),
-  )
-})
+    })
+  }),
+)
 
 export default app
