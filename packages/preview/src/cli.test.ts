@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { parseArgs, runCommand, type CommandContext } from 'citty'
 
 import { throwingRejection } from '../../../test-utils/promise'
-import { type CliArgs, main, preview } from './cli'
+import { check, type CliArgs, exportCommand, main, preview } from './cli'
 
 type MockCommandContext = CommandContext<CliArgs>
 
@@ -38,8 +38,39 @@ describe('cli main command', () => {
     expect(main.meta).toHaveProperty('name', 'hono-email')
   })
 
-  test('registers the preview subcommand', () => {
+  test('registers preview, check, and export subcommands', () => {
     expect(main.subCommands).toHaveProperty('preview')
+    expect(main.subCommands).toHaveProperty('check')
+    expect(main.subCommands).toHaveProperty('export')
+  })
+
+  test('check and export subcommands expose expected args', () => {
+    expect(check.meta).toHaveProperty('name', 'check')
+    expect(check.args).toHaveProperty('dir.default', './emails')
+    expect(check.args).toHaveProperty('strict.default', true)
+    expect(check.args).toHaveProperty('failOnWarning.default', false)
+
+    expect(exportCommand.meta).toHaveProperty('name', 'export')
+    expect(exportCommand.args).toHaveProperty('dir.default', './emails')
+    expect(exportCommand.args).toHaveProperty('out.default', './dist/emails')
+    expect(exportCommand.args).toHaveProperty('pretty.default', false)
+    expect(exportCommand.args).toHaveProperty('plainText.default', false)
+  })
+
+  test('runs preview by default when invoked without a subcommand', async () => {
+    const originalRun = preview.run
+    let invoked = false
+    preview.run = () => {
+      invoked = true
+    }
+    try {
+      await runCommand(main, { rawArgs: ['--dir', './emails'] })
+      expect(invoked).toBe(true)
+    } finally {
+      if (originalRun) {
+        preview.run = originalRun
+      }
+    }
   })
 })
 

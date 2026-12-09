@@ -1,3 +1,15 @@
+export { checkTemplates } from './commands/check.js'
+export type {
+  CheckTemplatesOptions,
+  CheckTemplatesSummary,
+  TemplateCheckResult,
+} from './commands/check.js'
+export { exportTemplates } from './commands/export.js'
+export type {
+  ExportedTemplate,
+  ExportTemplatesOptions,
+  ExportTemplatesSummary,
+} from './commands/export.js'
 export { discoverTemplates } from './discovery/index.js'
 export type { TemplateEntry } from './discovery/index.js'
 export {
