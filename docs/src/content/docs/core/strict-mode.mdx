@@ -39,7 +39,7 @@ In strict mode, `render()` also measures UTF-8 byte sizes using `TextEncoder` (r
 - **HTML clipping limit (102 KiB / `104,448` bytes)**: Warns when the final HTML exceeds Gmail's clipping threshold.
 - **`<style>` block limit (16 KiB / `16,384` bytes)**: Warns when the combined size of all `<style>` blocks (excluding HTML comments) exceeds Gmail's limit, which causes Gmail to strip all `<style>` tags.
 
-These warnings follow [`onWarning`](/core/render/#onwarning) (including `onWarning: 'error'` for CI enforcement) and are skipped when `strict: false`. You can also invoke `validateHtmlSize(html)` directly or import `GMAIL_HTML_SIZE_LIMIT_BYTES` and `GMAIL_STYLE_SIZE_LIMIT_BYTES` from `hono-email`.
+Unlike the client-specific compatibility warnings above, Gmail size warnings ignore `warningClients` and always run in strict mode. They follow [`onWarning`](/core/render/#onwarning) (including `onWarning: 'error'` for CI enforcement) and are skipped when `strict: false`. You can also invoke `validateHtmlSize(html)` directly or import `GMAIL_HTML_SIZE_LIMIT_BYTES` and `GMAIL_STYLE_SIZE_LIMIT_BYTES` from `hono-email`.
 
 ## Errors & Warnings Behavior
 
