@@ -414,6 +414,11 @@ body {
   color: var(--success);
 }
 
+.copy-btn.error {
+  border-color: var(--error);
+  color: var(--error);
+}
+
 .source-content {
   flex: 1;
   overflow: auto;

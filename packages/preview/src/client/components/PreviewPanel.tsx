@@ -1,5 +1,5 @@
 /** @jsxImportSource hono/jsx/dom */
-import { useState } from 'hono/jsx/dom'
+import { useEffect, useRef, useState } from 'hono/jsx/dom'
 import type { HtmlEscapedString } from 'hono/utils/html'
 
 import {
@@ -10,6 +10,8 @@ import {
 } from '../utils.js'
 
 export type PreviewTab = 'html' | 'source' | 'text'
+
+type CopyStatus = 'idle' | 'copied' | 'error'
 
 export type PreviewPanelProps = {
   tab: PreviewTab
@@ -40,24 +42,55 @@ export function PreviewPanel({
   warningsOpen,
   onToggleWarnings,
 }: PreviewPanelProps): HtmlEscapedString | Promise<HtmlEscapedString> {
-  const [copied, setCopied] = useState(false)
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle')
+  const copyTimerRef = useRef<number | null>(null)
   const hasWarnings = warnings.length > 0
   const htmlBytes = getHtmlByteSize(html)
   const overLimit = isOverGmailClipLimit(htmlBytes)
   const previewSrcdoc = applyPreviewColorScheme(html, previewDark)
 
+  const clearCopyTimer = () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+  }
+
+  useEffect(() => clearCopyTimer, [])
+
+  const scheduleCopyReset = (ms: number) => {
+    clearCopyTimer()
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null
+      setCopyStatus('idle')
+    }, ms)
+  }
+
   const handleCopySource = () => {
-    if (!html || typeof navigator === 'undefined' || !navigator.clipboard) return
+    if (!html) return
+    if (typeof navigator === 'undefined' || !navigator.clipboard) {
+      setCopyStatus('error')
+      scheduleCopyReset(3000)
+      return
+    }
     void navigator.clipboard
       .writeText(html)
       .then(() => {
-        setCopied(true)
-        window.setTimeout(() => setCopied(false), 1500)
+        setCopyStatus('copied')
+        scheduleCopyReset(1500)
       })
       .catch(() => {
-        setCopied(false)
+        setCopyStatus('error')
+        scheduleCopyReset(3000)
       })
   }
+
+  const copyLabel =
+    copyStatus === 'copied'
+      ? 'Copied!'
+      : copyStatus === 'error'
+        ? 'Copy failed — select and copy manually'
+        : 'Copy HTML'
 
   return (
     <div class="preview-panel">
@@ -132,7 +165,12 @@ export function PreviewPanel({
         style={{ display: tab === 'html' ? '' : 'none' }}
       >
         {html ? (
-          <iframe srcdoc={previewSrcdoc} title="preview" sandbox="" />
+          <iframe
+            srcdoc={previewSrcdoc}
+            title="preview"
+            sandbox=""
+            style={{ colorScheme: previewDark ? 'dark' : 'light' }}
+          />
         ) : (
           <div class="empty-state">No preview</div>
         )}
@@ -142,11 +180,14 @@ export function PreviewPanel({
         <div class="source-toolbar">
           <button
             type="button"
-            class={'copy-btn' + (copied ? ' copied' : '')}
+            class={
+              'copy-btn' +
+              (copyStatus === 'copied' ? ' copied' : copyStatus === 'error' ? ' error' : '')
+            }
             onClick={handleCopySource}
             disabled={!html}
           >
-            {copied ? 'Copied!' : 'Copy HTML'}
+            {copyLabel}
           </button>
         </div>
         <pre class="source-content">

@@ -56,7 +56,8 @@ describe('HTML size helpers', () => {
     expect(formatHtmlSize(12_698)).toBe('12.4 KB')
   })
 
-  test('flags sizes strictly above the 102KB Gmail clip limit', () => {
+  test('flags sizes strictly above the 102 KiB Gmail clip limit', () => {
+    expect(GMAIL_CLIP_LIMIT_BYTES).toBe(102 * 1024)
     expect(isOverGmailClipLimit(GMAIL_CLIP_LIMIT_BYTES)).toBe(false)
     expect(isOverGmailClipLimit(GMAIL_CLIP_LIMIT_BYTES + 1)).toBe(true)
   })
@@ -68,23 +69,60 @@ describe('applyPreviewColorScheme', () => {
     expect(applyPreviewColorScheme('', true)).toBe('')
   })
 
-  test('injects light color-scheme into head when dark is false', () => {
+  test('injects light color-scheme and neutralizes dark media queries when dark is false', () => {
     const html =
-      '<!DOCTYPE html><html><head><style>@media (prefers-color-scheme: dark){body{background:#000}}</style></head><body>Hi</body></html>'
+      '<!DOCTYPE html><html><head><style>@media (prefers-color-scheme: dark){body{background:#000}}@media (prefers-color-scheme: light){body{background:#fff}}</style></head><body>Hi</body></html>'
     const result = applyPreviewColorScheme(html, false)
     expect(result).toContain('<meta name="color-scheme" content="light">')
     expect(result).toContain(':root{color-scheme:light;}')
-    expect(result).toContain('@media (prefers-color-scheme: dark)')
+    expect(result).toContain('@media not all{body{background:#000}}')
+    expect(result).toContain('@media all{body{background:#fff}}')
   })
 
-  test('injects dark color-scheme and activates dark media queries when dark is true', () => {
+  test('injects dark color-scheme and activates standalone and compound dark media queries when dark is true', () => {
     const html =
-      '<!DOCTYPE html><html><head><style>@media (prefers-color-scheme: dark){body{background:#000}}@media screen and (prefers-color-scheme: dark){p{color:#fff}}</style></head><body>Hi</body></html>'
+      '<!DOCTYPE html><html><head><style>@media (prefers-color-scheme: dark){body{background:#000}}@media screen and (prefers-color-scheme: dark){p{color:#fff}}@media screen and (min-width: 600px) and (prefers-color-scheme: dark){.card{color:#eee}}@media (prefers-color-scheme: dark) and (max-width: 600px){.mobile{color:#ddd}}</style></head><body>Hi</body></html>'
     const result = applyPreviewColorScheme(html, true)
     expect(result).toContain('<meta name="color-scheme" content="dark">')
     expect(result).toContain(':root{color-scheme:dark;}')
     expect(result).not.toContain('prefers-color-scheme: dark')
-    expect(result).toContain('@media all{body{background:#000}}@media all{p{color:#fff}}')
+    expect(result).toContain('@media all{body{background:#000}}')
+    expect(result).toContain('@media screen{p{color:#fff}}')
+    expect(result).toContain('@media screen and (min-width: 600px){.card{color:#eee}}')
+    expect(result).toContain('@media (max-width: 600px){.mobile{color:#ddd}}')
+  })
+
+  test('only rewrites media queries inside style elements and leaves body text intact', () => {
+    const html =
+      '<!DOCTYPE html><html><head><style>@media (prefers-color-scheme: dark){body{color:#fff}}</style></head><body><p>Example: @media (prefers-color-scheme: dark){body{color:#fff}}</p></body></html>'
+    const darkResult = applyPreviewColorScheme(html, true)
+    expect(darkResult).toContain('<style>@media all{body{color:#fff}}</style>')
+    expect(darkResult).toContain(
+      '<p>Example: @media (prefers-color-scheme: dark){body{color:#fff}}</p>',
+    )
+
+    const lightResult = applyPreviewColorScheme(html, false)
+    expect(lightResult).toContain('<style>@media not all{body{color:#fff}}</style>')
+    expect(lightResult).toContain(
+      '<p>Example: @media (prefers-color-scheme: dark){body{color:#fff}}</p>',
+    )
+  })
+
+  test('preserves exact closing head offset with Unicode characters whose lowercase expands', () => {
+    const html = '<!DOCTYPE html><html><head><title>İstanbul</title></head><body>Hi</body></html>'
+    const result = applyPreviewColorScheme(html, true)
+    expect(result).toContain(
+      '<title>İstanbul</title><meta name="color-scheme" content="dark"><style data-hono-email-preview-scheme="dark">:root{color-scheme:dark;}</style></head>',
+    )
+  })
+
+  test('ignores closing head tags inside HTML comments and title text', () => {
+    const html =
+      '<!DOCTYPE html><html><!-- </head> --><head><title></head></title></head><body>Hi</body></html>'
+    const result = applyPreviewColorScheme(html, false)
+    expect(result).toContain(
+      '<title></head></title><meta name="color-scheme" content="light"><style data-hono-email-preview-scheme="light">:root{color-scheme:light;}</style></head>',
+    )
   })
 
   test('prepends color-scheme snippet when HTML has no closing head tag', () => {
