@@ -139,6 +139,11 @@ export type { BuildTailwindArtifactFromCssOptions } from './tailwind'
 import { renderPlainText, type PlainTextRenderOptions } from './text'
 import type { EmailClient } from './validate/caniemail'
 import { validateHtml, validateHtmlSize } from './validate/html'
+export {
+  GMAIL_HTML_SIZE_LIMIT_BYTES,
+  GMAIL_STYLE_SIZE_LIMIT_BYTES,
+  validateHtmlSize,
+} from './validate/html'
 
 /**
  * Shared HTML render options.
