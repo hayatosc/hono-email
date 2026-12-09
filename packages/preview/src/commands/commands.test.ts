@@ -65,7 +65,7 @@ export default function Welcome({ name }: { name: string }) {
     writeFileSync(
       join(rootDir, 'emails', 'warn.tsx'),
       `export default function WarnEmail() {
-  return <html><body><img src="https://example.com/logo.png" /><p>{'a'.repeat(103_000)}</p></body></html>
+  return <html><body><img src="https://example.com/logo.png" /><p>{'a'.repeat(105_000)}</p></body></html>
 }`,
     )
 
@@ -158,5 +158,22 @@ export default function Welcome({ name }: { name: string }) {
     const welcomeTxt = readFileSync(join(rootDir, 'dist', 'pretty', 'welcome.txt'), 'utf-8')
     expect(welcomeHtml).toContain('\n')
     expect(welcomeTxt).toContain('Welcome, Bob')
+  })
+
+  test('collects per-template failures and writes no partial output when a template fails', async () => {
+    writeFileSync(
+      join(rootDir, 'emails', 'broken.tsx'),
+      `export default function Broken() {
+  return <html><body><form><input /></form></body></html>
+}`,
+    )
+
+    const summary = await exportTemplates({ dir: 'emails', out: 'dist/aborted' })
+    expect(summary.exitCode).toBe(1)
+    expect(summary.exported).toEqual([])
+    expect(summary.failed).toHaveLength(1)
+    expect(summary.failed[0]?.name).toBe('Broken')
+    expect(summary.failed[0]?.error).toContain('<form>')
+    expect(existsSync(join(rootDir, 'dist', 'aborted'))).toBe(false)
   })
 })

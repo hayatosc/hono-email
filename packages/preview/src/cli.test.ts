@@ -58,18 +58,24 @@ describe('cli main command', () => {
   })
 
   test('runs preview by default when invoked without a subcommand', async () => {
-    const originalRun = preview.run
-    let invoked = false
-    preview.run = () => {
-      invoked = true
-    }
+    const previewSpy = spyOn(preview, 'run').mockImplementation(() => {})
     try {
       await runCommand(main, { rawArgs: ['--dir', './emails'] })
-      expect(invoked).toBe(true)
+      expect(previewSpy).toHaveBeenCalledTimes(1)
     } finally {
-      if (originalRun) {
-        preview.run = originalRun
-      }
+      previewSpy.mockRestore()
+    }
+  })
+
+  test('does not fall back to preview when flags precede a subcommand', async () => {
+    const previewSpy = spyOn(preview, 'run').mockImplementation(() => {})
+    const checkSpy = spyOn(check, 'run').mockImplementation(() => {})
+    try {
+      await runCommand(main, { rawArgs: ['--dir', './emails', 'check'] })
+      expect(previewSpy).not.toHaveBeenCalled()
+    } finally {
+      checkSpy.mockRestore()
+      previewSpy.mockRestore()
     }
   })
 })

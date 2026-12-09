@@ -7,6 +7,7 @@ export type {
 export { exportTemplates } from './commands/export.js'
 export type {
   ExportedTemplate,
+  ExportTemplateFailure,
   ExportTemplatesOptions,
   ExportTemplatesSummary,
 } from './commands/export.js'

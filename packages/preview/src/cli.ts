@@ -255,6 +255,16 @@ export const exportCommand: CommandDef<ExportCliArgs> = defineCommand({
       })
 
       const cwd = process.cwd()
+      if (summary.failed.length > 0) {
+        for (const failure of summary.failed) {
+          console.error(`✗ ${failure.name}: ${failure.error}`)
+        }
+        console.error(
+          `Export aborted: ${summary.failed.length} template(s) failed to render. No files were written.`,
+        )
+        process.exit(summary.exitCode)
+      }
+
       for (const item of summary.exported) {
         const htmlRel = relative(cwd, item.htmlPath)
         const textRel = item.textPath ? `, ${relative(cwd, item.textPath)}` : ''
@@ -291,8 +301,8 @@ export const main: CommandDef<CliArgs> = defineCommand({
     // citty executes the parent command's `run` after dispatching a subcommand;
     // skip when a subcommand was explicitly selected so only no-subcommand
     // invocations fall back to starting the preview server.
-    const firstArg = ctx.rawArgs[0]
-    if (firstArg !== undefined && SUBCOMMAND_NAMES.has(firstArg)) {
+    const firstPositional = ctx.args._[0]
+    if (firstPositional !== undefined && SUBCOMMAND_NAMES.has(firstPositional)) {
       return
     }
     await preview.run?.(ctx)

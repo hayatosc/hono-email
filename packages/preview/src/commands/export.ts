@@ -20,9 +20,25 @@ export type ExportedTemplate = {
   warnings: string[]
 }
 
+export type ExportTemplateFailure = {
+  name: string
+  filePath: string
+  error: string
+}
+
 export type ExportTemplatesSummary = {
   outDir: string
   exported: ExportedTemplate[]
+  failed: ExportTemplateFailure[]
+  exitCode: number
+}
+
+type PendingExport = {
+  name: string
+  relWithoutExt: string
+  html: string
+  text: string
+  warnings: string[]
 }
 
 export async function exportTemplates(
@@ -41,36 +57,72 @@ export async function exportTemplates(
   try {
     invalidateTemplateDiscovery(loader.templateDir)
     const entries = discoverTemplates(loader.templateDir)
-    mkdirSync(outDir, { recursive: true })
 
-    const exported: ExportedTemplate[] = []
+    const pending: PendingExport[] = []
+    const failed: ExportTemplateFailure[] = []
+
+    // Render all templates before writing so a failing template never leaves partial output on disk.
     for (const entry of entries) {
-      const rendered = await renderDiscoveredTemplate(entry, loader.loadModule, {
-        strict,
-        pretty,
-      })
-      const relWithoutExt = relative(loader.templateDir, entry.filePath).replace(/\.(tsx|jsx)$/, '')
-      const htmlPath = resolve(outDir, `${relWithoutExt}.html`)
+      try {
+        const rendered = await renderDiscoveredTemplate(entry, loader.loadModule, {
+          strict,
+          pretty,
+        })
+        const relWithoutExt = relative(loader.templateDir, entry.filePath).replace(
+          /\.(tsx|jsx)$/,
+          '',
+        )
+        pending.push({
+          name: rendered.name,
+          relWithoutExt,
+          html: rendered.html,
+          text: rendered.text,
+          warnings: rendered.warnings,
+        })
+      } catch (err: unknown) {
+        failed.push({
+          name: entry.name,
+          filePath: entry.filePath,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+
+    if (failed.length > 0) {
+      return {
+        outDir,
+        exported: [],
+        failed,
+        exitCode: 1,
+      }
+    }
+
+    mkdirSync(outDir, { recursive: true })
+    const exported: ExportedTemplate[] = []
+    for (const item of pending) {
+      const htmlPath = resolve(outDir, `${item.relWithoutExt}.html`)
       mkdirSync(dirname(htmlPath), { recursive: true })
-      writeFileSync(htmlPath, rendered.html, 'utf-8')
+      writeFileSync(htmlPath, item.html, 'utf-8')
 
       let textPath: string | undefined
       if (plainText) {
-        textPath = resolve(outDir, `${relWithoutExt}.txt`)
-        writeFileSync(textPath, rendered.text, 'utf-8')
+        textPath = resolve(outDir, `${item.relWithoutExt}.txt`)
+        writeFileSync(textPath, item.text, 'utf-8')
       }
 
       exported.push({
-        name: rendered.name,
+        name: item.name,
         htmlPath,
         ...(textPath !== undefined ? { textPath } : {}),
-        warnings: rendered.warnings,
+        warnings: item.warnings,
       })
     }
 
     return {
       outDir,
       exported,
+      failed: [],
+      exitCode: 0,
     }
   } finally {
     invalidateTemplateDiscovery(loader.templateDir)
