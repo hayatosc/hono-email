@@ -49,7 +49,7 @@ function warnSymlinkOutsideRoot(path: string, resolvedPath: string): void {
   if (warnedSymlinkPaths.has(resolvedPath)) return
   warnedSymlinkPaths.add(resolvedPath)
   console.warn(
-    `[hono-email/preview] Skipping symlink outside template root: ${path} (resolves to ${resolvedPath})`,
+    `[hono-email/cli] Skipping symlink outside template root: ${path} (resolves to ${resolvedPath})`,
   )
 }
 

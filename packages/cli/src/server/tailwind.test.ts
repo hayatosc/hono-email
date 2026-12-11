@@ -15,7 +15,7 @@ function createProject(): string {
   mkdirSync(join(dir, 'emails'))
   mkdirSync(join(dir, 'node_modules/@hono-email'), { recursive: true })
   symlinkSync(join(packagesDir, 'core'), join(dir, 'node_modules/hono-email'))
-  symlinkSync(previewPackageDir, join(dir, 'node_modules/@hono-email/preview'))
+  symlinkSync(previewPackageDir, join(dir, 'node_modules/@hono-email/cli'))
   symlinkSync(
     join(packagesDir, 'tailwind-plugin'),
     join(dir, 'node_modules/@hono-email/tailwind-plugin'),
@@ -35,7 +35,7 @@ function createProject(): string {
 function templateSource(className: string): string {
   return `
 import { Html, Body, Text, Tailwind as EmailTailwind } from 'hono-email'
-import { mergePropsWithDefaults } from '@hono-email/preview'
+import { mergePropsWithDefaults } from '@hono-email/cli'
 
 export const previewProps = { name: { type: 'string', default: 'Guest' } }
 export default function Welcome(props) {

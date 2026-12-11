@@ -5,7 +5,7 @@ import type { Child } from 'hono/jsx'
  *
  * @example
  * ```tsx
- * import type { PreviewPropsConfig } from '@hono-email/preview'
+ * import type { PreviewPropsConfig } from '@hono-email/cli'
  *
  * export const previewProps = {
  *   name: { type: 'string', default: 'Guest' },

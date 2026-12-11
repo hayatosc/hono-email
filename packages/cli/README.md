@@ -1,9 +1,9 @@
-# @hono-email/preview
+# @hono-email/cli
 
-[![npm version](https://img.shields.io/npm/v/@hono-email/preview)](https://www.npmjs.com/package/@hono-email/preview)
-[![License](https://img.shields.io/npm/l/@hono-email/preview)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/@hono-email/cli)](https://www.npmjs.com/package/@hono-email/cli)
+[![License](https://img.shields.io/npm/l/@hono-email/cli)](LICENSE)
 
-`@hono-email/preview` is a live preview development server and CLI for `hono-email`. It lets you preview email templates in a web browser with real-time interactive props editing.
+`@hono-email/cli` is a live preview development server and CLI for `hono-email`. It lets you preview email templates in a web browser with real-time interactive props editing.
 
 Full documentation is available at [hono-email.hayatosc.dev](https://hono-email.hayatosc.dev).
 
@@ -12,7 +12,7 @@ Full documentation is available at [hono-email.hayatosc.dev](https://hono-email.
 Install the package as a development dependency:
 
 ```sh
-npm i -D @hono-email/preview
+npm i -D @hono-email/cli
 ```
 
 ## Running the Preview Server
@@ -56,7 +56,7 @@ Use `--tailwind off` to disable preview's integration even when your frontend de
 The programmatic API accepts `true`, `false`, or `'auto'` (the default):
 
 ```ts
-import { startPreviewServer } from '@hono-email/preview'
+import { startPreviewServer } from '@hono-email/cli'
 
 const server = await startPreviewServer({
   dir: './emails',
@@ -74,7 +74,7 @@ await server.close()
 To enable structured props editing in the preview UI, export a `previewProps` configuration object alongside your default-exported email template component. Without a default export, the module may instead contain one named component function alongside `previewProps`.
 
 ```tsx
-import { definePreviewProps } from '@hono-email/preview'
+import { definePreviewProps } from '@hono-email/cli'
 import { Html, Body, Container, Heading, Text } from 'hono-email'
 
 type WelcomeEmailProps = {
@@ -119,7 +119,7 @@ npx hono-email check --dir ./emails --fail-on-warning
 npx hono-email export --dir ./emails --out ./dist/emails --pretty --plain-text
 ```
 
-Both commands are also available programmatically via `checkTemplates()` and `exportTemplates()` from `@hono-email/preview`.
+Both commands are also available programmatically via `checkTemplates()` and `exportTemplates()` from `@hono-email/cli`.
 
 ## Documentation
 
