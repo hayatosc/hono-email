@@ -1,5 +1,39 @@
 # hono-email
 
+## 0.11.0
+
+### Minor Changes
+
+- [#212](https://github.com/hayatosc/hono-email/pull/212) [`d898c02`](https://github.com/hayatosc/hono-email/commit/d898c027c5e03d7d3266443bbd806185422a4f4a) Thanks [@hayatosc](https://github.com/hayatosc)! - Warn in strict mode when rendered HTML exceeds Gmail's 102 KiB (`104,448` bytes) clipping limit or when total `<style>` block CSS exceeds Gmail's 16 KiB (`16,384` bytes) limit, and export `validateHtmlSize`, `GMAIL_HTML_SIZE_LIMIT_BYTES`, and `GMAIL_STYLE_SIZE_LIMIT_BYTES`.
+
+- [#217](https://github.com/hayatosc/hono-email/pull/217) [`e48c82e`](https://github.com/hayatosc/hono-email/commit/e48c82ed15e84996538310373a43a10aec69fad5) Thanks [@hayatosc](https://github.com/hayatosc)! - Add opt-in `vml` prop (`LinkButtonVmlOptions`) to `LinkButton` (and `Button`) to emit an Outlook desktop `<v:roundrect>` fallback with `<v:textbox>` alongside the standard non-MSO `<a>` element.
+
+- [#206](https://github.com/hayatosc/hono-email/pull/206) [`02b05df`](https://github.com/hayatosc/hono-email/commit/02b05df784da93a35ddf0f0b8c06f6f8742a8017) Thanks [@hayatosc](https://github.com/hayatosc)! - Support Hono v5 (`^4.5.0 || ^5.0.0`) alongside Hono v4.5+ in `hono-email` and `@hono-email/cli`.
+
+### Patch Changes
+
+- [#186](https://github.com/hayatosc/hono-email/pull/186) [`c908ad0`](https://github.com/hayatosc/hono-email/commit/c908ad0532e4f7643adf8e0d65ee493bf234ce33) Thanks [@hayatosc](https://github.com/hayatosc)! - Classify invalid fetch URLs, timeouts, and invalid header values with shared helpers in `adapter/utils.ts`. Attachment fetches, `SesAdapter`, SMTP, and the other HTTP adapters use those helpers, so the same foreign errors stay validation or timeout failures.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`9d2005a`](https://github.com/hayatosc/hono-email/commit/9d2005afe08a8037229e2f1987c750e81656702d) Thanks [@hayatosc](https://github.com/hayatosc)! - Do not apply the 76 octet encoded-word limit to a subject that only contains the `=?UTF-8?B?` marker. `=?UTF-8?B?` followed by 80 `a` characters was rejected even though the line fits in 998 octets.
+
+- [#186](https://github.com/hayatosc/hono-email/pull/186) [`3f842e3`](https://github.com/hayatosc/hono-email/commit/3f842e3464a034177b9b35ab0cbe8b624e4f3782) Thanks [@hayatosc](https://github.com/hayatosc)! - Scan HTML with the shared tokenizer during normalization, pretty-printing, six-digit hex expansion, strict validation, and hono/css inlining. Quoted attributes and literal less-than signs stay intact, a generated head style moves only when it has a closing tag, and three-digit hex colors inside Outlook conditional comments expand to six digits. hono/css style blocks stay ahead of runtime CSS.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`dc94235`](https://github.com/hayatosc/hono-email/commit/dc942351ee15c941b190ace032e2bea689cbc512) Thanks [@hayatosc](https://github.com/hayatosc)! - Treat an HTTP 2xx that does not prove the provider rejected the message as a permanent failure. The payload may already be queued, so `FallbackAdapter` must not submit it to the next adapter. A 2xx body that is the provider's error document, and an explicit 408, 429, or 5xx response, still fall back.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`e37df6b`](https://github.com/hayatosc/hono-email/commit/e37df6b45bcca3301552e0cbc6c88eb9dd978adb) Thanks [@hayatosc](https://github.com/hayatosc)! - Stop IDNA conversion from percent-decoding a domain. `user@日本.jp%2eevil.com` was rewritten to `user@xn--wgv71a.jp.evil.com`, and `%2c` inserted a comma into the `To` header.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`f6ffab8`](https://github.com/hayatosc/hono-email/commit/f6ffab8a759631881d860615744ba1ca92ac55f1) Thanks [@hayatosc](https://github.com/hayatosc)! - Do not fall back after a one-shot attachment stream has been read. The stream is closed, so the next adapter would send an empty file. Abort still stops the chain without marking the receipt permanent.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`0a13d06`](https://github.com/hayatosc/hono-email/commit/0a13d065f8942e17b201af040979156eec40b878) Thanks [@hayatosc](https://github.com/hayatosc)! - Split an attachment filename that does not fit on a 998-octet line into RFC 2231 continuations (`filename*0*`, `name*0*`, and the following sections). A 120-character Japanese filename or a 1,000-character ASCII filename used to throw `Header Content-Type cannot be folded below 998 octets`, so the message was not sent.
+
+- [#186](https://github.com/hayatosc/hono-email/pull/186) [`e8607cd`](https://github.com/hayatosc/hono-email/commit/e8607cde04ff2b41675f6323878852699f722c41) Thanks [@hayatosc](https://github.com/hayatosc)! - Parse telemetry recipients with `addressToPath`, so display names and IDNA domains match the envelope (`Ada Lovelace <ada@日本.jp>` becomes `ada@xn--wgv71a.jp`). An address that `addressToPath` rejects throws `EmailValidationError`.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`5f9175f`](https://github.com/hayatosc/hono-email/commit/5f9175f737fe6e3c55964ad92520cf1f80e63acb) Thanks [@hayatosc](https://github.com/hayatosc)! - Cancel an SMTP connect that has not joined the pool when the transport is closed. `close()` previously left that socket open and waited for a greeting that never arrives.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`15afff2`](https://github.com/hayatosc/hono-email/commit/15afff228d0665c50b23a96229aa5309a56311f2) Thanks [@hayatosc](https://github.com/hayatosc)! - Keep every `RCPT TO` 250 address on a `reject-all` failure receipt. The transaction is still reset and no message is sent, and `successful` stays false.
+
+- [#195](https://github.com/hayatosc/hono-email/pull/195) [`ccd4374`](https://github.com/hayatosc/hono-email/commit/ccd43742cce3089a432d3d10f0eb54160106eab6) Thanks [@hayatosc](https://github.com/hayatosc)! - Treat a missing SMTP reply after the DATA payload as a permanent failure. The message may already be queued, so `FallbackAdapter` must not submit it to the next adapter. A timeout before DATA, and an explicit 4xx DATA reply, still fall back.
+
 ## 0.10.0
 
 ### Minor Changes
