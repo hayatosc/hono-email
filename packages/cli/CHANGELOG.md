@@ -1,4 +1,4 @@
-# @hono-email/preview
+# @hono-email/cli
 
 ## 0.10.0
 
