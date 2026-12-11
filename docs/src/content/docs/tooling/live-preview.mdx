@@ -9,7 +9,7 @@ import preview from '../../../assets/preview.png'
 
 <Image src={preview} alt="hono-email preview UI" />
 
-`@hono-email/preview` provides a live development server and CLI to preview your email templates in a web browser with real-time interactive props editing.
+`@hono-email/cli` provides a live development server and CLI to preview your email templates in a web browser with real-time interactive props editing.
 
 ## Installation
 
@@ -19,28 +19,28 @@ Install the preview package as a development dependency.
   <TabItem label="npm">
 
     ```sh
-    npm i -D @hono-email/preview
+    npm i -D @hono-email/cli
     ```
 
   </TabItem>
   <TabItem label="yarn">
 
     ```sh
-    yarn add -D @hono-email/preview
+    yarn add -D @hono-email/cli
     ```
 
   </TabItem>
   <TabItem label="pnpm">
 
     ```sh
-    pnpm add -D @hono-email/preview
+    pnpm add -D @hono-email/cli
     ```
 
   </TabItem>
   <TabItem label="bun">
 
     ```sh
-    bun i -D @hono-email/preview
+    bun i -D @hono-email/cli
     ```
 
   </TabItem>
@@ -82,7 +82,7 @@ The preview toolbar includes built-in inspection tools for each rendered templat
 To enable structured props editing in the preview UI, export a `previewProps` configuration object alongside your default-exported email template component.
 
 ```tsx
-import type { PreviewPropsConfig } from '@hono-email/preview'
+import type { PreviewPropsConfig } from '@hono-email/cli'
 import { Html, Body, Container, Heading, Text } from 'hono-email'
 
 export const previewProps = {
@@ -148,7 +148,7 @@ Templates using `useLocale()` or `createTranslator()` automatically reflect the 
 
 ## CLI commands (`check` and `export`)
 
-In addition to `hono-email preview` (which also runs when no subcommand is given), `@hono-email/preview` provides CI-friendly `check` and `export` commands.
+In addition to `hono-email preview` (which also runs when no subcommand is given), `@hono-email/cli` provides CI-friendly `check` and `export` commands.
 
 ### `hono-email check`
 

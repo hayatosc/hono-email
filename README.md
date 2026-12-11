@@ -16,7 +16,7 @@ This monorepo consists of the following packages:
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | **[`hono-email`](/packages/core)**                             | Core rendering engine, email components, and transport adapters.                        |
 | **[`@hono-email/tailwind-plugin`](/packages/tailwind-plugin)** | Bundler plugin (Vite, Rollup, Webpack, etc.) to compile and inject Tailwind CSS styles. |
-| **[`@hono-email/preview`](/packages/preview)**                 | Dev server & CLI tool to preview templates with real-time interactive props editing.    |
+| **[`@hono-email/cli`](/packages/cli)**                         | Dev server & CLI tool to preview templates with real-time interactive props editing.    |
 
 ## Key Features
 

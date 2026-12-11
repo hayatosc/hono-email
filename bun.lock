@@ -123,6 +123,34 @@
         "void": "1.12.2",
       },
     },
+    "packages/cli": {
+      "name": "@hono-email/cli",
+      "version": "0.10.0",
+      "bin": {
+        "hono-email": "./dist/cli.mjs",
+      },
+      "dependencies": {
+        "@hono/node-server": "^2.1.11",
+        "citty": "^0.2.2",
+        "hono": "^4.5.0 || ^5.0.0",
+        "vite": "^8.4.0",
+      },
+      "devDependencies": {
+        "@hono-email/tailwind-plugin": "workspace:*",
+        "@types/bun": "^1.4.5",
+        "hono-email": "workspace:*",
+        "tailwindcss": "^4.3.5",
+      },
+      "peerDependencies": {
+        "@hono-email/tailwind-plugin": ">=0.9.0 <1.0.0",
+        "hono-email": ">=0.4.0 <1.0.0",
+        "tailwindcss": "^4.0.0",
+      },
+      "optionalPeers": [
+        "@hono-email/tailwind-plugin",
+        "tailwindcss",
+      ],
+    },
     "packages/core": {
       "name": "hono-email",
       "version": "0.10.0",
@@ -152,34 +180,6 @@
       },
       "optionalPeers": [
         "@aws-sdk/client-sesv2",
-      ],
-    },
-    "packages/preview": {
-      "name": "@hono-email/preview",
-      "version": "0.10.0",
-      "bin": {
-        "hono-email": "./dist/cli.mjs",
-      },
-      "dependencies": {
-        "@hono/node-server": "^2.1.11",
-        "citty": "^0.2.2",
-        "hono": "^4.5.0 || ^5.0.0",
-        "vite": "^8.4.0",
-      },
-      "devDependencies": {
-        "@hono-email/tailwind-plugin": "workspace:*",
-        "@types/bun": "^1.4.5",
-        "hono-email": "workspace:*",
-        "tailwindcss": "^4.3.5",
-      },
-      "peerDependencies": {
-        "@hono-email/tailwind-plugin": ">=0.9.0 <1.0.0",
-        "hono-email": ">=0.4.0 <1.0.0",
-        "tailwindcss": "^4.0.0",
-      },
-      "optionalPeers": [
-        "@hono-email/tailwind-plugin",
-        "tailwindcss",
       ],
     },
     "packages/tailwind-plugin": {
@@ -543,9 +543,9 @@
 
     "@grpc/proto-loader": ["@grpc/proto-loader@0.7.15", "", { "dependencies": { "lodash.camelcase": "^4.3.0", "long": "^5.0.0", "protobufjs": "^7.2.5", "yargs": "^17.7.2" }, "bin": { "proto-loader-gen-types": "build/bin/proto-loader-gen-types.js" } }, "sha512-tMXdRCfYVixjuFK+Hk0Q1s38gV9zDiDJfWL3h1rv4Qc39oILCu1TRTDt7+fGUI8K4G1Fj125Hx/ru3azECWTyQ=="],
 
-    "@hono-email/example-void-react": ["@hono-email/example-void-react@workspace:examples/void-react"],
+    "@hono-email/cli": ["@hono-email/cli@workspace:packages/cli"],
 
-    "@hono-email/preview": ["@hono-email/preview@workspace:packages/preview"],
+    "@hono-email/example-void-react": ["@hono-email/example-void-react@workspace:examples/void-react"],
 
     "@hono-email/tailwind-plugin": ["@hono-email/tailwind-plugin@workspace:packages/tailwind-plugin"],
 

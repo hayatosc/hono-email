@@ -6,7 +6,7 @@
 
 1. **`hono-email` (`packages/core`)**: The core library providing email-oriented JSX primitives, output normalization, strict email validation, output transforms, and transport adapters.
 2. **`@hono-email/tailwind-plugin` (`packages/tailwind-plugin`)**: A build-time bundler plugin (supporting Vite, Rollup, Rolldown, Webpack, Rspack, Esbuild, Farm, and Bun) that precompiles and injects Tailwind CSS artifacts into components.
-3. **`@hono-email/preview` (`packages/preview`)**: A live preview server and CLI (`hono-email preview`) that recursively discovers templates and provides real-time props editing via a structured form.
+3. **`@hono-email/cli` (`packages/cli`)**: A live preview server and CLI (`hono-email preview`) that recursively discovers templates and provides real-time props editing via a structured form.
 
 ## Entry points
 
@@ -16,7 +16,7 @@
 - `hono-email/resend`, `/sendgrid`, `/postmark`, `/mailgun`, `/provider` → Provider-specific HTTP adapters (`packages/core/src/adapter/*`)
 - `hono-email/cloudflare`, `/cloudflare/workers`, `/cloudflare/rest` → Cloudflare Email Service adapter (`packages/core/src/adapter/cloudflare/*`, `packages/core/src/adapter/platform/cloudflare/*`)
 - `@hono-email/tailwind-plugin` → Bundler plugin factory (`packages/tailwind-plugin/src/index.ts` with subpaths like `/vite`, `/webpack`, etc.)
-- `@hono-email/preview` → Live preview server engine and types (`packages/preview/src/index.ts`)
+- `@hono-email/cli` → Live preview server engine and types (`packages/cli/src/index.ts`)
 
 ## High-level render flow
 
@@ -40,7 +40,7 @@
 - `packages/core/src/text/`: Plain-text conversion
 - `packages/core/src/adapter/`: Transport adapters and `sendEmail` implementation
 - `packages/tailwind-plugin/src/`: Bundler integration code using `unplugin`
-- `packages/preview/src/`: Live preview server, CLI, client UI, template discovery, and props extraction
+- `packages/cli/src/`: Live preview server, CLI, client UI, template discovery, and props extraction
 - Tests live next to the source files they cover as `*.test.ts` / `*.test.tsx`
 
 ## Strict-mode notes
