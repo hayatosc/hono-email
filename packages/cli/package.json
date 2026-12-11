@@ -1,6 +1,6 @@
 {
   "name": "@hono-email/cli",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "CLI for hono-email: live preview server with real-time props editing, template checks, and static HTML/text export.",
   "keywords": [
     "cli",

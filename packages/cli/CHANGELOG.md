@@ -1,5 +1,19 @@
 # @hono-email/cli
 
+## 0.11.0
+
+### Minor Changes
+
+- [#212](https://github.com/hayatosc/hono-email/pull/212) [`955ab3b`](https://github.com/hayatosc/hono-email/commit/955ab3b3a0a8cd27ebcbd3c025e690bd2776e682) Thanks [@hayatosc](https://github.com/hayatosc)! - Add `check` and `export` subcommands to the `hono-email` CLI (plus programmatic `checkTemplates` and `exportTemplates` exports) while keeping backward compatibility when invoked without a subcommand or with `preview`.
+
+- [#212](https://github.com/hayatosc/hono-email/pull/212) [`062245f`](https://github.com/hayatosc/hono-email/commit/062245f48b593690548a14ed723e4658929608c4) Thanks [@hayatosc](https://github.com/hayatosc)! - Serve local static assets from `<dir>/static/*` at `/static/*` in the preview server with configurable `--static-dir` / `staticDir` (or `false` to disable), image/asset MIME types, and path-traversal and symlink containment checks.
+
+- [#212](https://github.com/hayatosc/hono-email/pull/212) [`c744d62`](https://github.com/hayatosc/hono-email/commit/c744d62824d01b3479ab2867d5ad0e18b615c0ad) Thanks [@hayatosc](https://github.com/hayatosc)! - Add an **HTML Source** tab with a **Copy HTML** button, a **Light / Dark** preview color-scheme toggle, and a live HTML UTF-8 byte-size badge (highlighting templates over Gmail's 102 KiB clipping limit) to the preview UI.
+
+- [#218](https://github.com/hayatosc/hono-email/pull/218) [`70636d1`](https://github.com/hayatosc/hono-email/commit/70636d1300df8525178cb37f4e5cb8f7ecce1f6c) Thanks [@hayatosc](https://github.com/hayatosc)! - Rename `@hono-email/preview` to `@hono-email/cli`. The `hono-email` bin and the `preview`, `check`, and `export` subcommands are unchanged.
+
+- [#206](https://github.com/hayatosc/hono-email/pull/206) [`02b05df`](https://github.com/hayatosc/hono-email/commit/02b05df784da93a35ddf0f0b8c06f6f8742a8017) Thanks [@hayatosc](https://github.com/hayatosc)! - Support Hono v5 (`^4.5.0 || ^5.0.0`) alongside Hono v4.5+ in `hono-email` and `@hono-email/cli`.
+
 ## 0.10.0
 
 ### Minor Changes
