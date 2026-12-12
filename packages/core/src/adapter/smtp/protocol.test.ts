@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 
 import { throwingRejection, rejection } from '../../../../../test-utils/promise'
-import { openSmtpSession, runSmtpSession, SmtpResponseBufferLimitError } from './protocol'
+import {
+  openSmtpSession,
+  runSmtpSession,
+  SmtpCommandError,
+  SmtpResponseBufferLimitError,
+} from './protocol'
 import type { SmtpSendOptions, SmtpSendResult, SmtpSessionOptions } from './protocol'
 import type { SmtpSocket } from './types'
 
@@ -669,6 +674,27 @@ describe('openSmtpSession', () => {
         }),
       ),
     ).toThrow('[REDACTED AUTH DATA]')
+    await wait()
+  })
+
+  test('keeps AUTH PLAIN credentials out of the error command property', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 AUTH PLAIN\r\n')
+      await server.readLine()
+      await server.writeResponse('535 auth failed\r\n')
+    })
+
+    const error = await rejection(
+      openSmtpSession(socket, {
+        ...baseOptions,
+        auth: { password: 'S3cr3t!', type: 'plain', username: 'alice' },
+      }),
+    )
+    expect(error).toBeInstanceOf(SmtpCommandError)
+    expect(JSON.stringify(error)).not.toContain(btoa('\u0000alice\u0000S3cr3t!'))
+    expect(error).toMatchObject({ command: 'AUTH [REDACTED]' })
     await wait()
   })
 })

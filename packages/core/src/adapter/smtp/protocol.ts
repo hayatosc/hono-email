@@ -81,14 +81,9 @@ export class SmtpCommandError extends Error {
   readonly response: string
   readonly permanent: boolean
 
-  constructor(
-    command: string,
-    response: SmtpCommandResponse,
-    describedCommand?: string,
-    customMessage?: string,
-  ) {
+  constructor(command: string, response: SmtpCommandResponse, customMessage?: string) {
     const text = responseText(response)
-    super(customMessage ?? `Unexpected SMTP response to ${describedCommand ?? command}: ${text}`)
+    super(customMessage ?? `Unexpected SMTP response to ${command}: ${text}`)
     this.name = 'SmtpCommandError'
     this.code = response.code
     this.command = command
@@ -262,7 +257,7 @@ class SmtpProtocolClient {
     await this.sendRaw(`${command}${CRLF}`)
     const response = await this.readResponse()
     if (!isExpectedCode(response, expectedCodes)) {
-      throw new SmtpCommandError(command, response, this.describeCommandForError(command))
+      throw new SmtpCommandError(this.describeCommandForError(command), response)
     }
 
     return response
@@ -531,7 +526,6 @@ export const openSmtpSession = async (
       throw new SmtpCommandError(
         'GREETING',
         greeting,
-        'greeting',
         `Unexpected SMTP greeting: ${responseText(greeting)}`,
       )
     }
