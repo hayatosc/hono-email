@@ -135,6 +135,21 @@ Paragraph with \`code\`
     expect(html).not.toContain('background-color:#f1f5f9')
   })
 
+  test('keeps footnote links pointing at their sanitized targets', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <Markdown>{'Hi[^1]\n\n[^1]: note'}</Markdown>
+        </Body>
+      </Html>,
+    )
+    const hrefs = [...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1])
+    expect(hrefs.length).toBeGreaterThan(0)
+    for (const target of hrefs) {
+      expect(html).toContain(`id="${target}"`)
+    }
+  })
+
   test('does not treat the Tailwind-parent marker name in text as the marker', async () => {
     const { text } = await render(
       <Html>

@@ -308,12 +308,20 @@ const MARKDOWN_SANITIZE_SCHEMA = {
   },
 }
 
+const SANITIZE_CLOBBER_PREFIX = defaultSchema.clobberPrefix ?? 'user-content-'
+
 const normalizeSanitizedMarkdownHtml = async (html: string): Promise<string> =>
   new HTMLRewriter()
     .on('a', {
       element(el) {
-        if (!el.getAttribute('href')) {
+        const href = el.getAttribute('href')
+        if (!href) {
           el.removeAndKeepContent()
+          return
+        }
+        // The sanitizer prefixes every id and name, so in-document links must follow.
+        if (href.startsWith('#') && !href.startsWith(`#${SANITIZE_CLOBBER_PREFIX}`)) {
+          el.setAttribute('href', `#${SANITIZE_CLOBBER_PREFIX}${href.slice(1)}`)
         }
       },
     })
@@ -349,7 +357,7 @@ export const renderMarkdownHtml = async (
           await unified()
             .use(remarkParse)
             .use(remarkGfm)
-            .use(remarkRehype, { allowDangerousHtml: true })
+            .use(remarkRehype, { allowDangerousHtml: true, clobberPrefix: '' })
             .use(rehypeRaw)
             .use(rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA)
             .use(rehypeStringify)
