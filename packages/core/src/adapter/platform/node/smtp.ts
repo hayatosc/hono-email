@@ -87,26 +87,16 @@ const socketToReadableStream = (socket: Socket): ReadableStream<Uint8Array> =>
 const socketToWritableStream = (socket: Socket): WritableStream<Uint8Array> =>
   new WritableStream<Uint8Array>({
     write(chunk): Promise<void> {
-      if (socket.write(chunk)) {
-        return Promise.resolve()
-      }
-
+      // The write callback also fires with an error when the socket is or becomes
+      // destroyed; waiting for 'drain' alone never settles on a dead pooled socket.
       return new Promise((resolve, reject) => {
-        const cleanup = () => {
-          socket.off('drain', handleDrain)
-          socket.off('error', handleError)
-        }
-        const handleDrain = () => {
-          cleanup()
+        socket.write(chunk, (error) => {
+          if (error) {
+            reject(error)
+            return
+          }
           resolve()
-        }
-        const handleError = (error: Error) => {
-          cleanup()
-          reject(error)
-        }
-
-        socket.once('drain', handleDrain)
-        socket.once('error', handleError)
+        })
       })
     },
     close() {

@@ -251,3 +251,34 @@ void test('nodeSmtpConnector surfaces partial recipient rejection from a real SM
     await closeServer(server)
   }
 })
+
+void test('nodeSmtpConnector rejects a write once the server has closed the socket', async () => {
+  const server = createServer((socket) => {
+    socket.destroy()
+  })
+  await listen(server)
+
+  try {
+    const address = server.address()
+    assert(address !== null && typeof address === 'object')
+
+    const socket = await NodeConnector.connect(
+      { hostname: '127.0.0.1', port: address.port },
+      { secureTransport: 'off' },
+    )
+    await socket.closed
+    const writer = socket.writable.getWriter()
+    const outcome = await Promise.race([
+      writer.write(new Uint8Array(4 * 1024 * 1024)).then(
+        () => 'resolved',
+        () => 'rejected',
+      ),
+      new Promise((resolve) => {
+        setTimeout(() => resolve('hung'), 2000)
+      }),
+    ])
+    assert.equal(outcome, 'rejected')
+  } finally {
+    await closeServer(server)
+  }
+})
