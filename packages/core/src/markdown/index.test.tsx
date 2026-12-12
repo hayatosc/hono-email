@@ -135,6 +135,17 @@ Paragraph with \`code\`
     expect(html).not.toContain('background-color:#f1f5f9')
   })
 
+  test('does not treat the Tailwind-parent marker name in text as the marker', async () => {
+    const { text } = await render(
+      <Html>
+        <Body>
+          <Markdown>{'data-hono-email-markdown-tailwind-parent-required'}</Markdown>
+        </Body>
+      </Html>,
+    )
+    expect(text).toBe('data-hono-email-markdown-tailwind-parent-required')
+  })
+
   test('throws when tailwind markdown mode is used without a Tailwind parent', async () => {
     expect(
       await throwingRejection(
