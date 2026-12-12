@@ -500,38 +500,27 @@ describe('fetchWithTimeoutAndRetry signal and retry options', () => {
     expect(attempts).toBe(1)
   })
 
-  test('honors server Retry-After header delay without capping to maxInterval', async () => {
-    const controller = new AbortController()
+  test('stops retrying when Retry-After exceeds maxInterval', async () => {
     let attempts = 0
     const fetchFn = async () => {
       attempts++
       return new Response('too many requests', {
         status: 429,
-        headers: { 'retry-after': '60' }, // 60 seconds
+        headers: { 'retry-after': '60' },
       })
     }
 
     const start = Date.now()
-    const promise = fetchWithTimeoutAndRetry(
+    const response = await fetchWithTimeoutAndRetry(
       fetchFn,
       'http://example.com',
-      { signal: controller.signal },
-      {
-        retry: {
-          maxAttempts: 2,
-          maxInterval: 50, // server header of 60s is preserved, not truncated to 50ms
-        },
-      },
+      {},
+      { retry: { maxAttempts: 3, maxInterval: 50 } },
     )
 
-    setTimeout(() => {
-      controller.abort()
-    }, 30)
-
-    expect(await throwingRejection(promise)).toThrow()
-    const elapsed = Date.now() - start
-    expect(elapsed).toBeLessThan(500)
+    expect(response.status).toBe(429)
     expect(attempts).toBe(1)
+    expect(Date.now() - start).toBeLessThan(500)
   })
 
   test('honors Retry-After header with 0 second delay', async () => {

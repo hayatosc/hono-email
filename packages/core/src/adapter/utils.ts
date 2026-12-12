@@ -253,6 +253,7 @@ export const classifyFetchError = (
 export type RequestRetryOptions = {
   maxAttempts?: number
   initialInterval?: number
+  /** Longest wait between attempts. A longer `Retry-After` ends retrying and returns the response. */
   maxInterval?: number
   backoffFactor?: number
   /** 'full' (random between 0 and backoff delay) | 'none' (fixed backoff). Defaults to 'none'. */
@@ -366,8 +367,13 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
         clearTimeout(timeoutId)
       }
 
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
+      // Retrying before Retry-After violates the server's request, and sleeping past
+      // maxInterval blocks send() unboundedly, so a longer Retry-After ends retrying.
       const shouldRetry =
-        (response.status >= 500 || response.status === 429) && attempt < maxAttempts
+        (response.status >= 500 || response.status === 429) &&
+        attempt < maxAttempts &&
+        (retryAfterMs === undefined || retryAfterMs <= maxInterval)
       if (shouldRetry) {
         if (response.body) {
           try {
@@ -377,18 +383,14 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
           }
         }
 
-        let delay = computeBackoffDelay(attempt, {
-          initialInterval,
-          maxInterval,
-          backoffFactor,
-          jitter,
-        })
-
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-        if (retryAfterMs !== undefined) {
-          delay = retryAfterMs
-        }
-
+        const delay =
+          retryAfterMs ??
+          computeBackoffDelay(attempt, {
+            initialInterval,
+            maxInterval,
+            backoffFactor,
+            jitter,
+          })
         await sleepWithSignal(delay, init.signal)
         continue
       }
