@@ -11,6 +11,11 @@ describe('plain text HTML boundaries', () => {
     expect(renderPlainText(html)).toBe('Body')
   })
 
+  test('collapses a long whitespace run without a newline in linear time', () => {
+    // A quadratic pass needs tens of seconds here and trips the default test timeout.
+    expect(renderPlainText(`<pre>a${' '.repeat(100_000)}b</pre>`)).toBe('a b')
+  })
+
   test('reads link and image attributes after quoted greater-than signs', () => {
     expect(
       renderPlainText(

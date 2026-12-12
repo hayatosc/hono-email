@@ -67,12 +67,16 @@ const decodeHtmlEntities = (text: string): string =>
   })
 
 const collapseWhitespace = (text: string): string => {
-  return text
-    .replace(/\u00a0/g, ' ')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim()
+  return (
+    text
+      .replace(/\u00a0/g, ' ')
+      // Collapsing runs first keeps the trailing-whitespace pass linear; `[ \t]+\n` alone
+      // rescans a long run without a newline from every start position.
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/[ \t]\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  )
 }
 
 const formatLink = (
