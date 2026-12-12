@@ -663,7 +663,6 @@ describe('openSmtpSession', () => {
         }),
       ),
     ).toThrow('SMTP STARTTLS handshake timed out after 20ms.')
-    await socket.close()
     await wait()
   })
 
