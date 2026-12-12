@@ -101,6 +101,43 @@ describe('bunSmtpConnector runtime smoke', () => {
     }
   })
 
+  test('writes every byte of a chunk larger than the socket buffer', async () => {
+    const size = 16 * 1024 * 1024
+    let received = 0
+    const allReceived = Promise.withResolvers<void>()
+    const server = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        data(_socket, data) {
+          received += data.byteLength
+          if (received >= size) {
+            allReceived.resolve()
+          }
+        },
+      },
+    })
+
+    try {
+      const socket = await BunConnector.connect(
+        { hostname: '127.0.0.1', port: server.port },
+        { secureTransport: 'off' },
+      )
+      const writer = socket.writable.getWriter()
+      await writer.write(new Uint8Array(size))
+      await Promise.race([
+        allReceived.promise,
+        new Promise((_resolve, reject) => {
+          setTimeout(() => reject(new Error(`received ${received} of ${size} bytes`)), 5000)
+        }),
+      ])
+      expect(received).toBe(size)
+      await socket.close?.()
+    } finally {
+      server.stop(true)
+    }
+  })
+
   test('rejects STARTTLS explicitly', async () => {
     try {
       await BunConnector.connect(

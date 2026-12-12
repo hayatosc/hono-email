@@ -24,6 +24,7 @@ type BunConnectOptions = {
     error?: (socket: BunTcpSocket, error: Error) => void
     connectError?: (socket: BunTcpSocket, error: Error) => void
     end?: (socket: BunTcpSocket) => void
+    drain?: (socket: BunTcpSocket) => void
   }
 }
 
@@ -97,14 +98,45 @@ export const bunSmtpConnector: SmtpConnector = {
       },
     })
 
+    // Bun sockets do not buffer: write() returns how many bytes it took, and the rest
+    // must be written again from the drain callback. WritableStream serializes writes,
+    // so at most one chunk is pending.
+    let pending:
+      | { remaining: Uint8Array; resolve: () => void; reject: (error: unknown) => void }
+      | undefined
+    const flushPending = () => {
+      if (pending === undefined || socket === undefined) {
+        return
+      }
+      const written = socket.write(pending.remaining)
+      if (written < 0) {
+        failPending(new Error('Bun SMTP socket is closed.'))
+        return
+      }
+      pending.remaining = pending.remaining.subarray(written)
+      socket.flush?.()
+      if (pending.remaining.byteLength === 0) {
+        const { resolve } = pending
+        pending = undefined
+        resolve()
+      }
+    }
+    const failPending = (error: unknown) => {
+      const current = pending
+      pending = undefined
+      current?.reject(error)
+    }
+
     const writable = new WritableStream<Uint8Array>({
       write(chunk) {
         if (socket === undefined) {
           throw new Error('Bun SMTP socket is not open yet.')
         }
 
-        socket.write(chunk)
-        socket.flush?.()
+        return new Promise<void>((resolve, reject) => {
+          pending = { remaining: chunk, resolve, reject }
+          flushPending()
+        })
       },
       close() {
         socket?.end?.()
@@ -126,7 +158,11 @@ export const bunSmtpConnector: SmtpConnector = {
         data(_socket, data) {
           readableController?.enqueue(data)
         },
+        drain() {
+          flushPending()
+        },
         close(_socket, error) {
+          failPending(error ?? new Error('Bun SMTP socket closed before the write completed.'))
           if (error) {
             readableController?.error(error)
             closed.resolve()
@@ -137,6 +173,7 @@ export const bunSmtpConnector: SmtpConnector = {
           closed.resolve()
         },
         error(_socket, error) {
+          failPending(error)
           readableController?.error(error)
           opened.reject(error)
           closed.resolve()
