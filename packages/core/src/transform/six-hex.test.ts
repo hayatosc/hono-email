@@ -29,6 +29,16 @@ describe('expandShortHex', () => {
 })
 
 describe('ensureSixHex', () => {
+  test('expands only attributes named style', () => {
+    expect(
+      ensureSixHex(
+        `<img alt="Use style='color:#abc'" data-style="color:#abc" STYLE='color:#abc' style=color:#def>`,
+      ),
+    ).toBe(
+      `<img alt="Use style='color:#abc'" data-style="color:#abc" STYLE='color:#aabbcc' style=color:#ddeeff>`,
+    )
+  })
+
   test('expands hex inside style attributes', () => {
     expect(ensureSixHex('<p style="color:#abc">Hi</p>')).toBe('<p style="color:#aabbcc">Hi</p>')
   })
