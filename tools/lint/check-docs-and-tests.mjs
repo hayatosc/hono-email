@@ -1,0 +1,119 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
+
+const problems = []
+
+const listed = Bun.spawnSync([
+  'git',
+  'ls-files',
+  '-z',
+  '--cached',
+  '--others',
+  '--exclude-standard',
+])
+if (!listed.success) throw new Error(listed.stderr.toString())
+const files = listed.stdout.toString().split('\0').filter(Boolean)
+const fileSet = new Set(files)
+
+/** @type {Map<string, string[]>} */
+const exportsByPackage = new Map()
+for (const path of files.filter((file) => /^packages\/[^/]+\/package\.json$/.test(file))) {
+  /** @type {unknown} */
+  const pkg = JSON.parse(readFileSync(path, 'utf8'))
+  if (typeof pkg !== 'object' || pkg === null) continue
+  const name = 'name' in pkg ? pkg.name : undefined
+  const exports = 'exports' in pkg ? pkg.exports : undefined
+  if (typeof name === 'string') {
+    const keys = typeof exports === 'object' && exports !== null ? Object.keys(exports) : ['.']
+    exportsByPackage.set(name, keys)
+  }
+}
+
+/** @param {string} subpath @param {string[]} keys */
+const isExported = (subpath, keys) =>
+  keys.some((key) =>
+    key.endsWith('/*')
+      ? subpath.startsWith(key.slice(0, -1)) && subpath.length > key.length - 1
+      : key === subpath,
+  )
+
+const docFile = /(?:^|\/)README\.md$|\.mdx?$/
+const specifier =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]((?:@hono-email\/[^/'"\s]+|hono-email)(?:\/[^'"\s]*)?)['"]/g
+for (const path of files.filter(
+  (file) => docFile.test(file) && !/CHANGELOG\.md$|^\.changeset\//.test(file),
+)) {
+  const source = readFileSync(path, 'utf8')
+  for (const match of source.matchAll(specifier)) {
+    const id = match[1] ?? ''
+    const name = id.startsWith('@') ? id.split('/').slice(0, 2).join('/') : 'hono-email'
+    const keys = exportsByPackage.get(name)
+    if (keys === undefined) continue
+    const subpath = `.${id.slice(name.length)}`
+    if (!isExported(subpath, keys)) {
+      const line = source.slice(0, match.index).split('\n').length
+      problems.push(
+        `${path}:${line}: "${id}" is not in ${name}'s package.json exports. Fix the import or add the export.`,
+      )
+    }
+  }
+}
+
+const planDirectory = /(?:^|\/)(?:plans?|archives?|\.plans?)\//i
+for (const path of files) {
+  if (planDirectory.test(path)) {
+    problems.push(
+      `${path}: plan and archive folders are not tracked. Keep plans in the issue tracker; git history is the archive.`,
+    )
+  }
+}
+
+const allowlistPath = 'tools/lint/untested-modules.txt'
+const allowlist = new Set(
+  existsSync(allowlistPath)
+    ? readFileSync(allowlistPath, 'utf8')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && !line.startsWith('#'))
+    : [],
+)
+const testFile = /\.test\.tsx?$/
+/** @param {string} path */
+const hasColocatedTest = (path) => {
+  const stem = basename(path).replace(/\.tsx?$/, '')
+  return files.some(
+    (file) =>
+      dirname(file) === dirname(path) &&
+      testFile.test(file) &&
+      (basename(file).startsWith(`${stem}.`) || basename(file) === `${stem}.test.ts`),
+  )
+}
+const sourceModule = /^packages\/[^/]+\/src\/.+\.tsx?$/
+for (const path of files.filter((file) => sourceModule.test(file))) {
+  if (
+    testFile.test(path) ||
+    /\.type-test\.ts$|\.d\.ts$/.test(path) ||
+    basename(path) === 'types.ts'
+  ) {
+    continue
+  }
+  const tested = hasColocatedTest(path)
+  if (!tested && !allowlist.has(path)) {
+    problems.push(
+      `${path}: add a colocated ${basename(path).replace(/\.tsx?$/, '')}.test.ts(x) next to this module.`,
+    )
+  }
+  if (tested && allowlist.has(path)) {
+    problems.push(`${allowlistPath}: ${path} now has a colocated test; remove it from the list.`)
+  }
+}
+for (const path of allowlist) {
+  if (!fileSet.has(path)) {
+    problems.push(`${allowlistPath}: ${path} no longer exists; remove it from the list.`)
+  }
+}
+
+if (problems.length > 0) {
+  for (const problem of problems) console.error(problem)
+  process.exit(1)
+}

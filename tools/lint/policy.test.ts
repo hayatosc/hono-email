@@ -410,3 +410,69 @@ test('repo invariants reject a nested packageManager that drifts from mise.toml'
       'examples/node-smtp/package.json packageManager is "bun@1.3.12" but mise.toml pins bun 1.4.5. Set packageManager to "bun@1.4.5".',
     )
   }))
+
+const docsAndTests = join(root, 'tools/lint/check-docs-and-tests.mjs')
+
+async function runDocsAndTests(cwd: string, files: Record<string, string>) {
+  for (const [path, content] of Object.entries(files)) {
+    await Bun.write(join(cwd, path), content)
+  }
+  Bun.spawnSync(['git', 'init', '--quiet'], { cwd })
+  return Bun.spawnSync([process.execPath, docsAndTests], { cwd })
+}
+
+const corePackage = JSON.stringify({
+  name: 'hono-email',
+  exports: {
+    '.': './dist/index.mjs',
+    './smtp': './dist/smtp.mjs',
+    './smtp/*': './dist/smtp/*.mjs',
+  },
+})
+
+test('docs-and-tests check accepts exported imports and tested modules', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/render.ts': 'export const render = 1\n',
+      'packages/core/src/render.test.ts': '',
+      'packages/core/src/types.ts': 'export type A = 1\n',
+      'README.md': "import { render } from 'hono-email'\nimport x from 'hono-email/smtp/node'\n",
+    })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('docs-and-tests check rejects a documented subpath that is not exported', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'docs/page.mdx': "text\nimport { X } from 'hono-email/missing'\n",
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain(
+      `docs/page.mdx:2: "hono-email/missing" is not in hono-email's package.json exports.`,
+    )
+  }))
+
+test('docs-and-tests check rejects an untested module and a stale allowlist entry', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/new-module.ts': 'export const value = 1\n',
+      'tools/lint/untested-modules.txt': 'packages/core/src/deleted.ts\n',
+    })
+    expect(result.exitCode).toBe(1)
+    const stderr = result.stderr.toString()
+    expect(stderr).toContain(
+      'packages/core/src/new-module.ts: add a colocated new-module.test.ts(x)',
+    )
+    expect(stderr).toContain('packages/core/src/deleted.ts no longer exists')
+  }))
+
+test('docs-and-tests check rejects tracked plan folders', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, { 'docs/plans/next.md': '# Next\n' })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain('docs/plans/next.md: plan and archive folders')
+  }))

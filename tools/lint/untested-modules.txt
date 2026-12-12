@@ -1,0 +1,35 @@
+# Modules without a colocated test when this check was added (2026-12-12).
+# The list may only shrink: new modules need a test next to them.
+packages/cli/src/client/app.tsx
+packages/cli/src/client/components/PreviewPanel.tsx
+packages/cli/src/client/components/PropsForm.tsx
+packages/cli/src/client/components/TemplateList.tsx
+packages/cli/src/commands/check.ts
+packages/cli/src/commands/export.ts
+packages/cli/src/commands/runner.ts
+packages/cli/src/index.ts
+packages/cli/src/server/renderer.ts
+packages/core/src/adapter/cloudflare/adapter.ts
+packages/core/src/adapter/cloudflare/rest.ts
+packages/core/src/adapter/platform/bun/smtp.ts
+packages/core/src/adapter/platform/cloudflare/smtp.ts
+packages/core/src/adapter/platform/deno/smtp.ts
+packages/core/src/adapter/platform/node/smtp.ts
+packages/core/src/components/content.tsx
+packages/core/src/components/feature.tsx
+packages/core/src/components/layout.tsx
+packages/core/src/css/csstree.ts
+packages/core/src/css/warnings.ts
+packages/core/src/html-attribute.ts
+packages/core/src/tailwind/css.ts
+packages/core/src/tailwind/processed.ts
+packages/core/src/validate/caniemail-data.ts
+packages/core/src/validate/caniemail.ts
+packages/tailwind-plugin/src/bun.ts
+packages/tailwind-plugin/src/esbuild.ts
+packages/tailwind-plugin/src/farm.ts
+packages/tailwind-plugin/src/rolldown.ts
+packages/tailwind-plugin/src/rollup.ts
+packages/tailwind-plugin/src/rspack.ts
+packages/tailwind-plugin/src/vite.ts
+packages/tailwind-plugin/src/webpack.ts
