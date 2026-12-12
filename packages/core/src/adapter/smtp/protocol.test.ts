@@ -638,6 +638,35 @@ describe('openSmtpSession', () => {
     await wait()
   })
 
+  test('times out a STARTTLS handshake that never completes', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-smtp.example.com\r\n250 STARTTLS\r\n')
+      await server.readLine()
+      await server.writeResponse('220 Ready to start TLS\r\n')
+    })
+
+    const tlsSocket: SmtpSocket = {
+      ...socket,
+      startTls() {
+        return { ...socket, opened: new Promise<void>(() => {}) }
+      },
+    }
+
+    expect(
+      await throwingRejection(
+        openSmtpSession(tlsSocket, {
+          ...baseOptions,
+          responseTimeout: 20,
+          secureTransport: 'starttls',
+        }),
+      ),
+    ).toThrow('SMTP STARTTLS handshake timed out after 20ms.')
+    await socket.close()
+    await wait()
+  })
+
   test('throws when STARTTLS is not supported by connector', async () => {
     const { socket, wait } = createMockSocket(async (server) => {
       await server.writeResponse('220 ready\r\n')

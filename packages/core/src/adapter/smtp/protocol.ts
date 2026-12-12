@@ -201,8 +201,11 @@ class SmtpProtocolClient {
 
     this.#reader.releaseLock()
     this.#writer.releaseLock()
-    this.#socket = await this.#socket.startTls()
-    await this.#socket.opened
+    const upgrade = Promise.resolve(this.#socket.startTls()).then(async (upgraded) => {
+      await upgraded.opened
+      return upgraded
+    })
+    this.#socket = await withTimeout(upgrade, this.#responseTimeout, 'SMTP STARTTLS handshake')
     this.#reader = this.#socket.readable.getReader()
     this.#writer = this.#socket.writable.getWriter()
     this.#buffer = ''
