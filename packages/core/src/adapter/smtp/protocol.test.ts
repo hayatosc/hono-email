@@ -724,6 +724,29 @@ describe('runSmtpSession', () => {
     await wait()
   })
 
+  test('accepts a final reply line without text', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220\r\n')
+      await server.readLine()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('354\r\n')
+      await server.readData()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('221\r\n')
+    })
+
+    const result = await runSmtpSession(socket, { ...baseOptions, ...sendOptions })
+    expect(result.accepted).toEqual(['recipient@example.com'])
+    expect(result.response).toBe('250')
+    await wait()
+  })
+
   test('destroys session and rethrows on send error', async () => {
     const { socket, wait } = createMockSocket(async (server) => {
       await server.writeResponse('220 ready\r\n')

@@ -220,7 +220,8 @@ class SmtpProtocolClient {
       const line = await this.readLine()
       lines.push(line)
 
-      if (/^\d{3} /.test(line)) {
+      // RFC 5321 4.2: the text after the final reply code is optional.
+      if (/^\d{3}(?: |$)/.test(line)) {
         return {
           code: Number.parseInt(line.slice(0, 3), 10),
           lines,
