@@ -380,10 +380,16 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     : null
 
   server.on('request', (req, res) => {
-    const host = req.headers.host ?? 'localhost'
-    const url = new URL(req.url ?? '/', `http://${host}`)
+    let pathname: string
+    try {
+      // The Host header is client-controlled; a malformed one must not throw out of the listener.
+      pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    } catch {
+      res.writeHead(400).end()
+      return
+    }
 
-    if (url.pathname === '/__live') {
+    if (pathname === '/__live') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
@@ -395,7 +401,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
       return
     }
 
-    if (url.pathname === '/' || url.pathname === '') {
+    if (pathname === '/' || pathname === '') {
       const html = readFileSync(resolve(clientDir, 'index.html'), 'utf-8')
       if (clientPrebuilt) {
         res.writeHead(200, { 'Content-Type': 'text/html' })
@@ -404,7 +410,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
       }
       const prepared = prepareClientHtml(clientDir, html)
       vite
-        .transformIndexHtml(url.pathname, prepared)
+        .transformIndexHtml(pathname, prepared)
         .then((transformed) => {
           res.writeHead(200, { 'Content-Type': 'text/html' })
           res.end(transformed)
@@ -417,18 +423,18 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
       return
     }
 
-    if (url.pathname.startsWith('/api')) {
+    if (pathname.startsWith('/api')) {
       void honoHandler(req, res)
       return
     }
 
-    if (staticHandler && url.pathname.startsWith('/static/')) {
+    if (staticHandler && pathname.startsWith('/static/')) {
       void staticHandler(req, res)
       return
     }
 
     if (clientPrebuilt) {
-      serveStaticAsset(clientDir, url.pathname, res)
+      serveStaticAsset(clientDir, pathname, res)
       return
     }
 

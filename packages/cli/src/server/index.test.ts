@@ -1,6 +1,7 @@
 import { describe, expect, test, beforeAll, afterAll } from 'bun:test'
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
@@ -506,6 +507,43 @@ describe('startPreviewServer', () => {
       } else {
         Reflect.deleteProperty(globalThis, 'Response')
       }
+    }
+  })
+
+  test('answers a malformed Host header with 400 and keeps serving', async () => {
+    const dir = mkdtempSync(join(tempDir, 'bad-host-'))
+    mkdirSync(join(dir, 'emails'))
+    const port = await new Promise<number>((resolve, reject) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const address = probe.address()
+        if (address === null || typeof address === 'string') {
+          reject(new Error('expected a TCP address'))
+          return
+        }
+        probe.close(() => resolve(address.port))
+      })
+    })
+    const rawRequest = (host: string) =>
+      new Promise<string>((resolve, reject) => {
+        let reply = ''
+        const socket = connect(port, '127.0.0.1', () => {
+          socket.end(`GET /api/templates HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`)
+        })
+        socket.on('data', (chunk) => (reply += chunk.toString()))
+        socket.on('end', () => resolve(reply))
+        socket.on('error', reject)
+      })
+
+    const originalCwd = process.cwd()
+    process.chdir(dir)
+    let server: Awaited<ReturnType<typeof startPreviewServer>> | undefined
+    try {
+      server = await startPreviewServer({ dir: 'emails', port })
+      expect(await rawRequest('a b')).toStartWith('HTTP/1.1 400')
+      expect(await rawRequest(`127.0.0.1:${port}`)).toStartWith('HTTP/1.1 200')
+    } finally {
+      await server?.close()
+      process.chdir(originalCwd)
     }
   })
 
