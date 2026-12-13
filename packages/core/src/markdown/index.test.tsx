@@ -263,6 +263,50 @@ Paragraph with \`code\`
     expect(imgTags).toHaveLength(1)
   })
 
+  test('renders task lists as distinguishable text markers in strict mode', async () => {
+    const { html, text } = await render(
+      <Html>
+        <Head />
+        <Body>
+          <Markdown>{`
+- [ ] todo
+- [x] done
+
+<input type="checkbox" checked>
+          `}</Markdown>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).not.toContain('<input')
+    expect(html).toContain('\u2610 todo')
+    expect(html).toContain('\u2611 done')
+    expect(text).toContain('\u2610 todo')
+    expect(text).toContain('\u2611 done')
+  })
+
+  test('unwraps picture to its fallback image in strict mode', async () => {
+    const { html } = await render(
+      <Html>
+        <Head />
+        <Body>
+          <Markdown>{`
+<picture>
+  <source srcset="https://example.com/img.webp" type="image/webp">
+  <img src="https://example.com/img.png" alt="fallback">
+</picture>
+          `}</Markdown>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).not.toContain('<picture')
+    expect(html).not.toContain('<source')
+    expect(html).not.toContain('img.webp')
+    expect(html).toContain('src="https://example.com/img.png"')
+    expect(html).toContain('alt="fallback"')
+  })
+
   test('applies custom styles merged with defaults in inline mode', async () => {
     const { html } = await render(
       <Html>

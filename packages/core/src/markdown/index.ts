@@ -310,6 +310,9 @@ const MARKDOWN_SANITIZE_SCHEMA = {
 
 const SANITIZE_CLOBBER_PREFIX = defaultSchema.clobberPrefix ?? 'user-content-'
 
+const TASK_CHECKED_TEXT = '\u2611'
+const TASK_UNCHECKED_TEXT = '\u2610'
+
 const normalizeSanitizedMarkdownHtml = async (html: string): Promise<string> =>
   new HTMLRewriter()
     .on('a', {
@@ -330,6 +333,24 @@ const normalizeSanitizedMarkdownHtml = async (html: string): Promise<string> =>
         if (!el.getAttribute('src')) {
           el.remove()
         }
+      },
+    })
+    // Strict mode rejects <input>; the sanitizer only lets checkbox inputs through
+    // (GFM task lists), so render their state as text instead.
+    .on('input', {
+      element(el) {
+        el.replace(el.hasAttribute('checked') ? TASK_CHECKED_TEXT : TASK_UNCHECKED_TEXT)
+      },
+    })
+    // Strict mode rejects <picture>/<source>; the nested <img> is the fallback every client renders.
+    .on('picture', {
+      element(el) {
+        el.removeAndKeepContent()
+      },
+    })
+    .on('source', {
+      element(el) {
+        el.remove()
       },
     })
     .transform(new Response(html))
