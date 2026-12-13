@@ -535,6 +535,8 @@ const validateStyleAttributes = (
   warningClients: EmailClient[],
 ): void => {
   for (const tag of openingTags) {
+    // The preview container is never displayed, so client CSS support there cannot matter.
+    if (tag.attributes.get('data-hono-email-preview') === 'true') continue
     const cssText = tag.attributes.get('style')
 
     if (cssText && cssText.trim() !== '') {

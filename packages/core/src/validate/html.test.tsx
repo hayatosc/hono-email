@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { raw } from 'hono/html'
 
 import { throwingRejection } from '../../../../test-utils/promise'
-import { Body, Head, Html, render, Text, type RenderResult } from '../index'
+import { Body, Head, Html, Preview, render, Text, type RenderResult } from '../index'
 import {
   GMAIL_HTML_SIZE_LIMIT_BYTES,
   GMAIL_STYLE_SIZE_LIMIT_BYTES,
@@ -42,6 +42,27 @@ describe('style boundaries', () => {
 })
 
 describe('render strict mode', () => {
+  test('does not validate CSS on the hidden preview container', async () => {
+    const renderWarnings = async (preview: boolean) =>
+      (
+        await render(
+          <Html>
+            <Body>
+              {preview ? (
+                <Preview>Preview text</Preview>
+              ) : (
+                <div style={{ opacity: '0' }}>Visible text</div>
+              )}
+            </Body>
+          </Html>,
+          { onWarning: 'silent' },
+        )
+      ).warnings
+
+    expect(await renderWarnings(true)).toEqual([])
+    expect((await renderWarnings(false)).join('\n')).toContain("'opacity'")
+  })
+
   test('rejects unsupported interactive tags by default', async () => {
     expect(
       await throwingRejection(
