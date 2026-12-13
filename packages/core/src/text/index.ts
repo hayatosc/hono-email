@@ -151,6 +151,8 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
     const attributes = html.slice(token.nameEnd, token.end - 1)
     const skipped =
       parentSkipped ||
+      tag === 'head' ||
+      tag === 'title' ||
       tag === 'style' ||
       tag === 'script' ||
       (tag === 'div' &&

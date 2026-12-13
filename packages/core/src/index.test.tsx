@@ -1,9 +1,47 @@
 import { describe, expect, test } from 'bun:test'
 
 import { throwingRejection, rejection } from '../../../test-utils/promise'
-import { Conditional, Tailwind, buildTailwindArtifactFromCss, render } from './index'
+import {
+  Body,
+  Conditional,
+  Container,
+  Head,
+  Heading,
+  Html,
+  LinkButton,
+  Preview,
+  Tailwind,
+  Text,
+  buildTailwindArtifactFromCss,
+  render,
+} from './index'
 
 describe('render', () => {
+  // Mirrors the README Quick Start: the library's own defaults must pass its own strict mode.
+  test('renders the README welcome email with no warnings and clean plain text', async () => {
+    const result = await render(
+      <Html lang="en">
+        <Head>
+          <title>Welcome</title>
+        </Head>
+        <Preview>Your account is ready.</Preview>
+        <Body style={{ backgroundColor: '#f6f9fc', color: '#1f2937' }}>
+          <Container style={{ maxWidth: '560px', margin: '0 auto', padding: '24px' }}>
+            <Heading as="h1">Welcome</Heading>
+            <Text>Thanks for signing up.</Text>
+            <LinkButton href="https://example.com/start">Get started</LinkButton>
+          </Container>
+        </Body>
+      </Html>,
+      { onWarning: 'error' },
+    )
+
+    expect(result.warnings).toEqual([])
+    expect(result.text).toBe(
+      'WELCOME\n\nThanks for signing up.\n\nGet started (https://example.com/start)',
+    )
+  })
+
   test('returns HTML and plain text by default', async () => {
     const result = await render(
       <html>

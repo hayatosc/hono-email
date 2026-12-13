@@ -11,6 +11,14 @@ describe('plain text HTML boundaries', () => {
     expect(renderPlainText(html)).toBe('Body')
   })
 
+  test('leaves out the document head and title', () => {
+    expect(
+      renderPlainText(
+        '<html><head><title>Subject line</title><meta charset="utf-8"></head><body><p>Body</p></body></html>',
+      ),
+    ).toBe('Body')
+  })
+
   test('collapses a long whitespace run without a newline in linear time', () => {
     // A quadratic pass needs tens of seconds here and trips the default test timeout.
     expect(renderPlainText(`<pre>a${' '.repeat(100_000)}b</pre>`)).toBe('a b')
