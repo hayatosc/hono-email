@@ -116,6 +116,40 @@ describe('createMailer', () => {
     }).toThrow('createMailer requires an adapter with a send() method.')
   })
 
+  test('a per-send unsubscribe replaces both default List-Unsubscribe headers', async () => {
+    const adapter = new MockAdapter()
+    const mailer = createMailer({
+      adapter,
+      from: 'store@example.com',
+      headers: { 'list-unsubscribe': '<mailto:global@example.com>', 'X-App-Env': 'test' },
+    })
+    const jsx = (
+      <Html>
+        <Body>
+          <Text>News</Text>
+        </Body>
+      </Html>
+    )
+
+    await mailer.send({
+      to: 'customer@example.com',
+      subject: 'News',
+      jsx,
+      unsubscribe: { url: 'https://example.com/u?id=42' },
+    })
+    await mailer.send({ to: 'customer@example.com', subject: 'News', jsx })
+
+    expect(adapter.sentMessages[0]?.headers).toEqual({
+      'List-Unsubscribe': '<https://example.com/u?id=42>',
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      'X-App-Env': 'test',
+    })
+    expect(adapter.sentMessages[1]?.headers).toEqual({
+      'list-unsubscribe': '<mailto:global@example.com>',
+      'X-App-Env': 'test',
+    })
+  })
+
   test('sends Mailable with default options applied', async () => {
     const adapter = new MockAdapter()
     const mailer = createMailer({
