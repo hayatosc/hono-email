@@ -161,21 +161,26 @@ const parseDataUri = (value: string): AttachmentContentSource | undefined => {
 }
 
 const percentDecodeBytes = (data: string): Uint8Array => {
+  // A UTF-16 code unit encodes to at most 3 UTF-8 bytes, and `%XX` shrinks to 1.
+  const bytes = new Uint8Array(data.length * 3)
   const encoder = new TextEncoder()
-  const bytes: number[] = []
+  let length = 0
   let literalStart = 0
-  for (let index = 0; index < data.length; index += 1) {
-    if (data[index] !== '%') continue
+  const flushLiteral = (end: number) => {
+    length += encoder.encodeInto(data.slice(literalStart, end), bytes.subarray(length)).written
+  }
+  for (let index = data.indexOf('%'); index !== -1; index = data.indexOf('%', literalStart)) {
     const hex = data.slice(index + 1, index + 3)
     if (!/^[\da-f]{2}$/i.test(hex)) {
       throw new EmailValidationError('Attachment data URI contains invalid percent-encoding.')
     }
-    bytes.push(...encoder.encode(data.slice(literalStart, index)), Number.parseInt(hex, 16))
-    index += 2
-    literalStart = index + 1
+    flushLiteral(index)
+    bytes[length] = Number.parseInt(hex, 16)
+    length += 1
+    literalStart = index + 3
   }
-  bytes.push(...encoder.encode(data.slice(literalStart)))
-  return Uint8Array.from(bytes)
+  flushLiteral(data.length)
+  return bytes.slice(0, length)
 }
 
 const consumedOneShotStreams = new WeakSet()

@@ -292,6 +292,13 @@ describe('resolveEmailAttachments - data URI', () => {
     expect([...first(result).content]).toEqual([0xff, 0x00, 0x61, 0xe2, 0x82, 0xac])
   })
 
+  test('decodes a multi-megabyte data URI without exhausting the call stack', async () => {
+    const result = await resolveEmailAttachments([
+      { path: `data:text/plain,${'a'.repeat(2_000_000)}%21` },
+    ])
+    expect(first(result).content.byteLength).toBe(2_000_001)
+  })
+
   test('malformed percent-encoding is a permanent validation error', async () => {
     expect(
       await throwingRejection(resolveEmailAttachments([{ path: 'data:text/plain,%GG' }])),
