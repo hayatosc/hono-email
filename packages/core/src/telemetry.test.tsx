@@ -312,10 +312,16 @@ describe('telemetry hooks with sendEmail', () => {
     expect(generalEvents[0]).toBe(failed)
   })
 
-  test('throws EmailValidationError when a recipient is not a valid address', async () => {
+  test('throws EmailValidationError before sending when a recipient is not a valid address', async () => {
+    let sends = 0
     const rejection = await throwingRejection(
       sendEmail({
-        adapter: new MockSuccessAdapter(),
+        adapter: {
+          send: async (message) => {
+            sends += 1
+            return new MockSuccessAdapter().send(message)
+          },
+        },
         from: 'sender@example.com',
         to: 'not an address',
         subject: 'Still sent',
@@ -330,6 +336,19 @@ describe('telemetry hooks with sendEmail', () => {
     )
 
     expect(rejection).toThrow(EmailValidationError)
+    expect(sends).toBe(0)
+  })
+
+  test('extractMessageRecipients keeps an unparseable address as written instead of throwing', () => {
+    expect(
+      extractMessageRecipients({
+        from: 'sender@example.com',
+        to: ['ok@example.com', 'not an address'],
+        subject: 's',
+        html: '',
+        text: '',
+      }),
+    ).toEqual(['ok@example.com', 'not an address'])
   })
 
   test('invokes onFailed and rethrows when adapter throws an error', async () => {

@@ -268,6 +268,21 @@ export const addressToPath = (address: EmailAddress): string => {
   return normalizeAddressDomain(parsed.address)
 }
 
+/**
+ * Like `addressToPath`, but keeps an unparseable address as written so receipts and
+ * telemetry can still name it. Returns `''` when no address text exists.
+ */
+export const addressToPathOrRaw = (address: EmailAddress): string => {
+  try {
+    return addressToPath(address)
+  } catch {
+    if (typeof address === 'string') return address
+    return typeof address === 'object' && address !== null && typeof address.address === 'string'
+      ? address.address
+      : ''
+  }
+}
+
 export const toAddressList = (
   addresses: EmailAddress | EmailAddress[] | undefined,
 ): EmailAddress[] => {

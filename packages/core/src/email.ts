@@ -1,5 +1,6 @@
 import type { Child } from 'hono/jsx'
 
+import { addressToPath, toAddressList } from './adapter/message'
 import { EmailValidationError, type RequestRetryOptions } from './adapter/utils'
 import type { RenderOptions } from './index'
 import {
@@ -582,6 +583,19 @@ export const sendEmail = async (
 ): Promise<SendEmailReceipt> => {
   const startTime = performance.now()
   const message = await renderEmailMessage(renderEmail, options)
+  // Reject unusable recipients before the adapter can deliver anything, rather than
+  // failing afterwards while reporting telemetry for a message that already went out.
+  const { envelope } = message
+  for (const field of [
+    message.to,
+    message.cc,
+    message.bcc,
+    envelope?.to,
+    envelope?.cc,
+    envelope?.bcc,
+  ]) {
+    for (const address of toAddressList(field)) addressToPath(address)
+  }
   const sendOptions: EmailSendOptions | undefined =
     options.signal !== undefined || options.retry !== undefined
       ? {
