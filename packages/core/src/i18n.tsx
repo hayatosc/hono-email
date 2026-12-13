@@ -77,18 +77,21 @@ export function createTranslator<TDict extends Record<string, unknown>>(
   defaultLocale = 'en',
 ): (locale?: string) => TDict {
   return (locale = useLocale()): TDict => {
-    const directMatch = catalogs[locale]
+    // Locales often come from request headers, so `constructor` must not resolve to Object's.
+    const lookup = (key: string): TDict | undefined =>
+      Object.hasOwn(catalogs, key) ? catalogs[key] : undefined
+    const directMatch = lookup(locale)
     if (directMatch !== undefined) {
       return directMatch
     }
     const languageOnly = locale.split('-')[0]
     if (languageOnly !== undefined) {
-      const languageMatch = catalogs[languageOnly]
+      const languageMatch = lookup(languageOnly)
       if (languageMatch !== undefined) {
         return languageMatch
       }
     }
-    const defaultMatch = catalogs[defaultLocale]
+    const defaultMatch = lookup(defaultLocale)
     if (defaultMatch !== undefined) {
       return defaultMatch
     }

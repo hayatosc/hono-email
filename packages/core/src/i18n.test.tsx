@@ -105,6 +105,15 @@ describe('i18n (LocaleContext, useLocale, createTranslator)', () => {
     expect(t('de')).toEqual({ title: 'Welcome' })
   })
 
+  it('createTranslator ignores Object.prototype members as locales', () => {
+    const en = { greeting: 'Hello' }
+    const t = createTranslator({ en })
+
+    for (const locale of ['constructor', 'toString', '__proto__', 'valueOf-XX']) {
+      expect(t(locale)).toBe(en)
+    }
+  })
+
   it('createTranslator respects custom defaultLocale', () => {
     const t = createTranslator(
       {
