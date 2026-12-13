@@ -213,7 +213,9 @@ export type EmailMessage = {
   dkim?: EmailDkimOptions
   /**
    * RFC 8058 One-Click Unsubscribe options.
-   * Automatically adds `List-Unsubscribe` and `List-Unsubscribe-Post` headers.
+   * `sendEmail`, `renderEmailMessage` and Mailer turn these into `List-Unsubscribe` and
+   * `List-Unsubscribe-Post` headers. Adapters do not read this field, so when calling
+   * `adapter.send()` directly, pass the headers from `formatUnsubscribeHeaders` instead.
    */
   unsubscribe?: EmailUnsubscribeOptions | undefined
 }
