@@ -113,6 +113,11 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
   let text = ''
 
   for (const token of tokenizeHtml(html)) {
+    // `</head>` is optional in HTML, so `<body>` itself closes an open head.
+    if (token.type === 'tag' && !token.closing && token.name === 'body') {
+      const headIndex = stack.findIndex((element) => element.tag === 'head')
+      if (headIndex >= 0) stack.length = headIndex
+    }
     const parentSkipped = stack.at(-1)?.skipped ?? false
 
     if (token.type === 'text') {

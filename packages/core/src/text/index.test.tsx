@@ -11,6 +11,14 @@ describe('plain text HTML boundaries', () => {
     expect(renderPlainText(html)).toBe('Body')
   })
 
+  test('keeps the body when the optional </head> is left out', () => {
+    expect(
+      renderPlainText(
+        '<html><head><title>T</title><meta charset="utf-8"><body><p>Hello</p></body></html>',
+      ),
+    ).toBe('Hello')
+  })
+
   test('leaves out the document head and title', () => {
     expect(
       renderPlainText(
