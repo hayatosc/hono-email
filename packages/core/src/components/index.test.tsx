@@ -26,8 +26,8 @@ import {
   Section,
   Spacer,
   Text,
-  render,
-} from '../index'
+} from '.'
+import { render } from '../index'
 
 describe('email components', () => {
   test('renders a basic email document with primitives', async () => {

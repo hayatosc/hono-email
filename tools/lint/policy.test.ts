@@ -510,6 +510,20 @@ test('docs-and-tests check counts a runtime test that imports the module', () =>
     expect(stderr).toContain('packages/core/src/platform/deno.ts: add a colocated')
   }))
 
+test('docs-and-tests check counts a test of a pure barrel for its re-exported modules', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/ui/a.ts': 'export const a = 1\n',
+      'packages/core/src/ui/b.ts': 'export const b = 1\n',
+      'packages/core/src/ui/index.ts': "export * from './a'\nexport { b } from './b'\n",
+      'packages/core/src/ui/index.test.ts': "import { a } from '.'\n",
+    })
+    const stderr = result.stderr.toString()
+    expect(stderr).not.toContain('ui/a.ts')
+    expect(stderr).toContain('packages/core/src/ui/b.ts: add a colocated')
+  }))
+
 test('docs-and-tests check allows source folders named plan', () =>
   withFixture(async (cwd) => {
     const result = await runDocsAndTests(cwd, {

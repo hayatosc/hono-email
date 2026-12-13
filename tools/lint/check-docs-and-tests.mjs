@@ -90,6 +90,16 @@ const hasColocatedTest = (path) => {
   const importsModule = new RegExp(
     `['"]\\./${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\.js)?['"]`,
   )
+  // A test of a pure barrel (index.ts with `export * from './stem'`) covers what it re-exports.
+  const barrel = ['index.ts', 'index.tsx']
+    .map((name) => join(dirname(path), name))
+    .find((candidate) => fileSet.has(candidate) && existsSync(candidate))
+  const reExported =
+    barrel !== undefined &&
+    new RegExp(`^export \\* from ${importsModule.source};?$`, 'm').test(
+      readFileSync(barrel, 'utf8'),
+    )
+  const importsBarrel = /['"]\.(?:\/index)?(?:\.js)?['"]/
   return files.some(
     (file) =>
       dirname(file) === dirname(path) &&
@@ -98,7 +108,11 @@ const hasColocatedTest = (path) => {
         (existsSync(file) &&
           readFileSync(file, 'utf8')
             .split('\n')
-            .some((line) => importsModule.test(line) && !/^\s*import type\b/.test(line)))),
+            .some(
+              (line) =>
+                !/^\s*import type\b/.test(line) &&
+                (importsModule.test(line) || (reExported && importsBarrel.test(line))),
+            ))),
   )
 }
 // Platform connectors run only in their own runtime, so runtime-tests/ imports count too.
