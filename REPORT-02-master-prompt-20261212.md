@@ -118,3 +118,58 @@ Tests: 1,259 → 1,270 passing, 0 failing.
 - **Questions 3–5 (HTTP retry policy, splitting transport out of core, deleting unused framework features) are left for you.** They change public behavior or packaging, and I have no usage data.
 - **The bundle size (item 5 of §2) was measured but not reduced.** Replacing `css-tree` or fixing the single 1.4 MB `dist` chunk is the next simplification with a clear number attached.
 - **Recency-weighted intent comes almost entirely from GitHub issues.** No earlier chat transcripts for this repo exist on this machine.
+
+## 10. Follow-up session (2026-12-13)
+
+The scope was four tasks, and three decisions were held back: `target="_blank"`, resending after a timeout, and splitting out transport. Dependency removal and bundle rebuilds were also left untouched. Every commit passed format, lint (which includes build), typecheck and tests. 25 commits.
+
+| Measure                                               | Before | After                                                  |
+| ----------------------------------------------------- | ------ | ------------------------------------------------------ |
+| Modules on the untested allowlist                     | 33     | 6                                                      |
+| Passing tests (`bun run test`)                        | 1,270  | 1,317 (0 failing)                                      |
+| Runtime suites passing (Node/Bun/Deno/Cloudflare/SES) | 5 of 5 | 5 of 5 (Node 6 → 7 tests)                              |
+| Audit round 2 findings                                | —      | 19: 13 fixed, 2 partly, 2 held, 1 accepted, 1 deferred |
+
+1. **Untested modules (33 → 6).**
+   - 14 modules got new behavior tests: attribute parsing, warning markers, Tailwind boundaries, the preview renderer, caniemail ratios and data shape, CSS declaration offsets, the Cloudflare REST connector, and the CLI runner.
+   - 13 modules were already tested, but the check only matched file names. It now also counts:
+     - a same-folder test that imports the module's values;
+     - a `runtime-tests/` suite that imports it;
+     - a test of a pure `export *` barrel.
+   - Each rule has its own policy test.
+   - The bundler entry test now checks each bundler's hook shape, not just `typeof function`.
+   - Left on the list: the 4 browser preview UI files (they need a DOM test setup), plus `cli/src/index.ts` and `tailwind/css.ts`, which only re-export.
+2. **Fixes from the audit, each with a test that failed before the fix.**
+   - Two regressions introduced earlier on this branch:
+     - The Node SMTP connector crashed the process with an uncaught EPIPE when writing after the server's FIN (0468a3d).
+     - Plain text came out empty when `</head>` was omitted (89f41b1).
+   - New fixes:
+     - A Cloudflare 2xx response with an unreadable body caused a duplicate send through fallback (2c2b832).
+     - `sendEmail` threw after delivery; invalid recipients are now rejected before sending (78f49d8).
+     - Suppression lists missed IDN and `Name <addr>` entries (3ee83bc).
+     - i18n locale lookups matched `Object.prototype` members (45913ff).
+     - Data URIs with non-UTF-8 percent escapes were rejected (415cbb9).
+     - DKIM did not fold the signature header and dropped oversigned names from `h=`; this is now verified against an independent RFC 6376 verifier (e44826e).
+     - A per-send `unsubscribe` lost to Mailer default headers (2be5cb2).
+     - Markdown fragment links (67ba76b).
+     - The lint script crashed on unstaged deletions and misread `src/plan` folders (c2cc79e).
+     - A TLS socket that finished its handshake after the STARTTLS timeout was left open (0423ada).
+     - Invalid `Date` and custom `Content-Transfer-Encoding` headers (3ce3168).
+   - Corrected the `EmailMessage.unsubscribe` doc comment (2ec4d0b).
+3. **Runtime suites.** All five passed before and after. The new Node test reproduces the EPIPE crash.
+4. **Second audit round.** Recorded in `AUDIT-20261212.md`, together with the first-round status column, which had never been updated from `open`.
+
+Things that went wrong and were caught:
+
+- 415cbb9 spread data into `push(...)`, which threw on multi-megabyte data URIs. An automated security review flagged it, and 6e2e429 fixed it.
+- An RSA-4096 key in a new DKIM test timed out (over 5 s) under a full run. The test now uses a 2048-bit key (5cadc60).
+
+Not verified / not done:
+
+- **N2 decision.** An earlier commit (d15d394) deliberately chose to throw on invalid addresses. I kept that choice and moved the check before sending. If the intent was instead "never throw from `sendEmail`", this needs revisiting.
+- **N3.** Adapters still ignore `message.unsubscribe`. Only the docs were corrected.
+- **N9.** The remaining MIME gaps are still open: encoded-word-shaped ASCII subjects, msg-id validation, and `type=` on multipart/related.
+- **R7.** Not reproduced; deferred together with C3.
+- **N5, N10.** These belong to the held retry-policy decision (A4).
+- **R6.** Accepted as is: a user can only suppress warnings on their own markup, and errors still throw.
+- **No real mail server, real provider, or real email client was used.** The DKIM signatures are checked with an in-test verifier, not by a receiving MTA.
