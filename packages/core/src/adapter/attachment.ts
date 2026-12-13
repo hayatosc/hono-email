@@ -151,19 +151,31 @@ const parseDataUri = (value: string): AttachmentContentSource | undefined => {
   const metadataParts = metadata.split(';').filter((part) => part !== '')
   const contentType = metadataParts.find((part) => !part.includes('=') && part !== 'base64')
   const isBase64 = metadataParts.some((part) => part.toLowerCase() === 'base64')
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(data)
-  } catch (error) {
-    throw new EmailValidationError('Attachment data URI contains invalid percent-encoding.', {
-      cause: error,
-    })
-  }
+  // RFC 2397 percent-escapes are raw octets, so `%FF` is valid even though it is not UTF-8.
+  const bytes = percentDecodeBytes(data)
 
   return {
-    content: isBase64 ? decodeAttachmentBase64(decoded) : new TextEncoder().encode(decoded),
+    content: isBase64 ? decodeAttachmentBase64(new TextDecoder('latin1').decode(bytes)) : bytes,
     ...(contentType !== undefined ? { contentType } : {}),
   }
+}
+
+const percentDecodeBytes = (data: string): Uint8Array => {
+  const encoder = new TextEncoder()
+  const bytes: number[] = []
+  let literalStart = 0
+  for (let index = 0; index < data.length; index += 1) {
+    if (data[index] !== '%') continue
+    const hex = data.slice(index + 1, index + 3)
+    if (!/^[\da-f]{2}$/i.test(hex)) {
+      throw new EmailValidationError('Attachment data URI contains invalid percent-encoding.')
+    }
+    bytes.push(...encoder.encode(data.slice(literalStart, index)), Number.parseInt(hex, 16))
+    index += 2
+    literalStart = index + 1
+  }
+  bytes.push(...encoder.encode(data.slice(literalStart)))
+  return Uint8Array.from(bytes)
 }
 
 const consumedOneShotStreams = new WeakSet()

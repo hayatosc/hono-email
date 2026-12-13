@@ -285,6 +285,13 @@ describe('resolveEmailAttachments - data URI', () => {
     expect(first(result).contentType).toBe('text/plain')
   })
 
+  test('percent-escapes decode to raw octets even when they are not UTF-8', async () => {
+    const result = await resolveEmailAttachments([
+      { path: 'data:application/octet-stream,%FF%00a%e2%82%ac' },
+    ])
+    expect([...first(result).content]).toEqual([0xff, 0x00, 0x61, 0xe2, 0x82, 0xac])
+  })
+
   test('malformed percent-encoding is a permanent validation error', async () => {
     expect(
       await throwingRejection(resolveEmailAttachments([{ path: 'data:text/plain,%GG' }])),
