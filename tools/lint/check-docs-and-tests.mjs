@@ -81,11 +81,19 @@ const testFile = /\.test\.tsx?$/
 /** @param {string} path */
 const hasColocatedTest = (path) => {
   const stem = basename(path).replace(/\.tsx?$/, '')
+  // A shared test such as bundler-entries.test.ts counts when it imports the module's values.
+  const importsModule = new RegExp(
+    `['"]\\./${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\.js)?['"]`,
+  )
   return files.some(
     (file) =>
       dirname(file) === dirname(path) &&
       testFile.test(file) &&
-      (basename(file).startsWith(`${stem}.`) || basename(file) === `${stem}.test.ts`),
+      (basename(file).startsWith(`${stem}.`) ||
+        (existsSync(file) &&
+          readFileSync(file, 'utf8')
+            .split('\n')
+            .some((line) => importsModule.test(line) && !/^\s*import type\b/.test(line)))),
   )
 }
 const sourceModule = /^packages\/[^/]+\/src\/.+\.tsx?$/

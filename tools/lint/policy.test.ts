@@ -470,6 +470,21 @@ test('docs-and-tests check rejects an untested module and a stale allowlist entr
     expect(stderr).toContain('packages/core/src/deleted.ts no longer exists')
   }))
 
+test('docs-and-tests check accepts a shared colocated test that imports the module', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/vite.ts': 'export default 1\n',
+      'packages/core/src/entries.test.ts': "await import('./vite')\n",
+      'packages/core/src/webpack.ts': 'export default 1\n',
+      'packages/core/src/types-only.test.ts': "import type { X } from './webpack'\n",
+    })
+    expect(result.exitCode).toBe(1)
+    const stderr = result.stderr.toString()
+    expect(stderr).not.toContain('src/vite.ts')
+    expect(stderr).toContain('packages/core/src/webpack.ts: add a colocated')
+  }))
+
 test('docs-and-tests check rejects tracked plan folders', () =>
   withFixture(async (cwd) => {
     const result = await runDocsAndTests(cwd, { 'docs/plans/next.md': '# Next\n' })
