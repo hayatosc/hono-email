@@ -75,7 +75,7 @@ describe('email components', () => {
     )
 
     expect(html).toContain('<a href="https://example.com"')
-    expect(html).toContain('target="_blank"')
+    expect(html).not.toContain('target=')
     expect(html).toContain('mso-padding-alt:0px')
     expect(html).toContain('padding-top:12px')
     expect(html).toContain('padding-right:20px')
@@ -110,7 +110,7 @@ describe('email components', () => {
     )
 
     expect(html).toContain('<a href="https://example.com"')
-    expect(html).toContain('target="_blank"')
+    expect(html).not.toContain('target=')
     expect(html).toContain('mso-padding-alt:0px')
     expect(html).toContain('Start')
     expect(html).not.toContain('<button')
@@ -171,8 +171,7 @@ describe('email components', () => {
     expect(result.html).toContain('</v:textbox></v:roundrect><![endif]--><!--[if !mso]><!-->')
     expect(result.html).toContain('<a href="https://example.com/start?a=1&amp;b=2"')
     expect(result.html).toContain('<!--<![endif]-->')
-    // Only the standard LinkButton default target="_blank" warning; no VML-related warnings.
-    expect(result.warnings.every((w) => w.includes("'target' attribute"))).toBe(true)
+    expect(result.warnings).toEqual([])
     // Plain-text extraction excludes hidden MSO payload and keeps the link once.
     expect(result.text.match(/Get Started/g)).toHaveLength(1)
   })
@@ -242,7 +241,7 @@ describe('email components', () => {
     expect(caught.message).not.toContain('Cannot read properties')
   })
 
-  test('renders Link and preserves href with default target', async () => {
+  test('renders Link with only the attributes it was given', async () => {
     const { html } = await render(
       <Html>
         <Body>
@@ -251,7 +250,7 @@ describe('email components', () => {
       </Html>,
     )
 
-    expect(html).toContain('<a href="https://example.com/docs" target="_blank">Docs</a>')
+    expect(html).toContain('<a href="https://example.com/docs">Docs</a>')
   })
 
   test('renders Hr with default divider styles', async () => {
