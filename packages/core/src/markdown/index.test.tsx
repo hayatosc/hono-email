@@ -150,6 +150,21 @@ Paragraph with \`code\`
     }
   })
 
+  test('links to user-written anchors reach their sanitized ids, and a bare # is left alone', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <Markdown>
+            {'<a href="#user-content-y">y</a> <a href="#">top</a>\n\n<p id="user-content-y">t</p>'}
+          </Markdown>
+        </Body>
+      </Html>,
+    )
+    const [first, second] = [...html.matchAll(/href="(#[^"]*)"/g)].map((match) => match[1])
+    expect(html).toContain(`id="${first?.slice(1)}"`)
+    expect(second).toBe('#')
+  })
+
   test('does not treat the Tailwind-parent marker name in text as the marker', async () => {
     const { text } = await render(
       <Html>

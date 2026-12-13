@@ -322,8 +322,9 @@ const normalizeSanitizedMarkdownHtml = async (html: string): Promise<string> =>
           el.removeAndKeepContent()
           return
         }
-        // The sanitizer prefixes every id and name, so in-document links must follow.
-        if (href.startsWith('#') && !href.startsWith(`#${SANITIZE_CLOBBER_PREFIX}`)) {
+        // The sanitizer prefixes every id and name, even ones that already carry the prefix,
+        // so every in-document link must follow. A bare `#` targets the top, not an id.
+        if (href.startsWith('#') && href !== '#') {
           el.setAttribute('href', `#${SANITIZE_CLOBBER_PREFIX}${href.slice(1)}`)
         }
       },
