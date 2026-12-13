@@ -37,7 +37,7 @@ npm i hono-email
 ### Writing Templates
 
 ```tsx
-import { Html, Head, Preview, Body, Container, Heading, Text, Button, render } from 'hono-email'
+import { Html, Head, Preview, Body, Container, Heading, Text, LinkButton, render } from 'hono-email'
 
 function WelcomeEmail() {
   return (
@@ -50,7 +50,7 @@ function WelcomeEmail() {
         <Container style={{ maxWidth: '560px', margin: '0 auto', padding: '24px' }}>
           <Heading as="h1">Welcome</Heading>
           <Text>Thanks for signing up.</Text>
-          <Button href="https://example.com/start">Get started</Button>
+          <LinkButton href="https://example.com/start">Get started</LinkButton>
         </Container>
       </Body>
     </Html>

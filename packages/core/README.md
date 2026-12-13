@@ -30,7 +30,7 @@ npm i hono-email
 Create your email template:
 
 ```tsx
-import { Body, Button, Container, Head, Heading, Html, Preview, Text, render } from 'hono-email'
+import { Body, LinkButton, Container, Head, Heading, Html, Preview, Text, render } from 'hono-email'
 
 function WelcomeEmail() {
   return (
@@ -43,7 +43,7 @@ function WelcomeEmail() {
         <Container style={{ maxWidth: '560px', margin: '0 auto', padding: '24px' }}>
           <Heading as="h1">Welcome</Heading>
           <Text>Thanks for signing up.</Text>
-          <Button href="https://example.com/start">Get started</Button>
+          <LinkButton href="https://example.com/start">Get started</LinkButton>
         </Container>
       </Body>
     </Html>
