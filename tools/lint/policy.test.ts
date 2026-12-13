@@ -496,6 +496,20 @@ test('docs-and-tests check ignores a tracked doc deleted from the work tree', ()
     expect(result.exitCode).toBe(0)
   }))
 
+test('docs-and-tests check counts a runtime test that imports the module', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/platform/node.ts': 'export default 1\n',
+      'packages/core/src/platform/deno.ts': 'export default 1\n',
+      'runtime-tests/node/node.test.ts':
+        "import Node from '../../packages/core/src/platform/node.ts'\nimport type D from '../../packages/core/src/platform/deno'\n",
+    })
+    const stderr = result.stderr.toString()
+    expect(stderr).not.toContain('platform/node.ts')
+    expect(stderr).toContain('packages/core/src/platform/deno.ts: add a colocated')
+  }))
+
 test('docs-and-tests check allows source folders named plan', () =>
   withFixture(async (cwd) => {
     const result = await runDocsAndTests(cwd, {

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 const problems = []
 
@@ -101,6 +101,16 @@ const hasColocatedTest = (path) => {
             .some((line) => importsModule.test(line) && !/^\s*import type\b/.test(line)))),
   )
 }
+// Platform connectors run only in their own runtime, so runtime-tests/ imports count too.
+const runtimeTested = new Set()
+for (const file of files.filter((path) => /^runtime-tests\/.+\.test\.tsx?$/.test(path))) {
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const match = /^\s*import\s+(?!type\b)[^'"]*['"](\.{1,2}\/[^'"]+)['"]/.exec(line)
+    if (match?.[1] === undefined) continue
+    const target = join(dirname(file), match[1])
+    runtimeTested.add(/\.tsx?$/.test(target) ? target : `${target}.ts`)
+  }
+}
 const sourceModule = /^packages\/[^/]+\/src\/.+\.tsx?$/
 for (const path of files.filter((file) => sourceModule.test(file))) {
   if (
@@ -110,14 +120,14 @@ for (const path of files.filter((file) => sourceModule.test(file))) {
   ) {
     continue
   }
-  const tested = hasColocatedTest(path)
+  const tested = hasColocatedTest(path) || runtimeTested.has(path)
   if (!tested && !allowlist.has(path)) {
     problems.push(
       `${path}: add a colocated ${basename(path).replace(/\.tsx?$/, '')}.test.ts(x) next to this module.`,
     )
   }
   if (tested && allowlist.has(path)) {
-    problems.push(`${allowlistPath}: ${path} now has a colocated test; remove it from the list.`)
+    problems.push(`${allowlistPath}: ${path} now has a test; remove it from the list.`)
   }
 }
 for (const path of allowlist) {

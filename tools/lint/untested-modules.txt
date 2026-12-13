@@ -6,10 +6,6 @@ packages/cli/src/client/components/PropsForm.tsx
 packages/cli/src/client/components/TemplateList.tsx
 packages/cli/src/commands/runner.ts
 packages/cli/src/index.ts
-packages/core/src/adapter/platform/bun/smtp.ts
-packages/core/src/adapter/platform/cloudflare/smtp.ts
-packages/core/src/adapter/platform/deno/smtp.ts
-packages/core/src/adapter/platform/node/smtp.ts
 packages/core/src/components/content.tsx
 packages/core/src/components/feature.tsx
 packages/core/src/components/layout.tsx
