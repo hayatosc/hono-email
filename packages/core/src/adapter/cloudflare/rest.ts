@@ -79,7 +79,20 @@ const formatApiMessage = (message: CloudflareApiMessage): string =>
   message.code === undefined ? message.message : `${message.code}: ${message.message}`
 
 const readJsonResponse = async (response: Response): Promise<unknown> => {
-  const text = await response.text()
+  let text: string
+  try {
+    text = await response.text()
+  } catch (error) {
+    // After a 2xx, Cloudflare may already have accepted the message even though the body was lost.
+    throw new CloudflareEmailConnectorError(
+      ['Cloudflare Email REST API response could not be read.'],
+      {
+        cause: error,
+        status: response.status,
+        unconfirmed: response.ok,
+      },
+    )
+  }
   if (text === '') {
     return undefined
   }
