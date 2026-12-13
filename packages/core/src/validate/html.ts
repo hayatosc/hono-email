@@ -535,12 +535,14 @@ const validateStyleAttributes = (
   warningClients: EmailClient[],
 ): void => {
   for (const tag of openingTags) {
-    // The preview container is never displayed, so client CSS support there cannot matter.
-    if (tag.attributes.get('data-hono-email-preview') === 'true') continue
     const cssText = tag.attributes.get('style')
 
     if (cssText && cssText.trim() !== '') {
-      validateCssDeclarations(cssText, warnings, warningClients)
+      // The preview container is never displayed, so client-support warnings there cannot
+      // matter; its CSS is still validated, so strict-mode errors (unsafe URLs, var()) throw.
+      const target =
+        tag.attributes.get('data-hono-email-preview') === 'true' ? new Set<string>() : warnings
+      validateCssDeclarations(cssText, target, warningClients)
     }
   }
 }

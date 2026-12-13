@@ -42,7 +42,26 @@ describe('style boundaries', () => {
 })
 
 describe('render strict mode', () => {
-  test('does not validate CSS on the hidden preview container', async () => {
+  test('still rejects unsafe CSS on an element marked as the preview container', async () => {
+    expect(
+      await throwingRejection(
+        render(
+          <Html>
+            <Body>
+              <div
+                data-hono-email-preview="true"
+                style={{ backgroundImage: 'url(javascript:alert(1))' }}
+              >
+                Preview
+              </div>
+            </Body>
+          </Html>,
+        ),
+      ),
+    ).toThrow("uses the unsafe 'javascript:' URL scheme")
+  })
+
+  test('does not report client-support warnings for the hidden preview container', async () => {
     const renderWarnings = async (preview: boolean) =>
       (
         await render(
