@@ -28,6 +28,38 @@ describe('withDeliveryRules', () => {
     }).toThrow('withDeliveryRules requires an adapter with a send() method.')
   })
 
+  it('suppresses IDN and display-name entries the same as plain addresses', async () => {
+    const mock = new TestRulesAdapter()
+    const adapter = withDeliveryRules(mock, {
+      suppress: ['user@bücher.de', 'Opted Out <out@example.com>'],
+    })
+    const receipt = await adapter.send({
+      from: 'sender@example.com',
+      to: ['user@bücher.de', 'out@example.com', 'kept@example.com'],
+      subject: 'Hello',
+      html: '<p>Hi</p>',
+      text: 'Hi',
+    })
+
+    expect(receipt.successful).toBe(true)
+    expect(mock.sentMessages[0]?.to).toEqual('kept@example.com')
+  })
+
+  it('lets a Unicode-domain allowList rule match its recipients', async () => {
+    const mock = new TestRulesAdapter()
+    const adapter = withDeliveryRules(mock, {
+      intercept: { to: 'qa@example.com', allowList: ['bücher.de', '@münchen.de'] },
+    })
+    for (const to of ['user@bücher.de', 'ada@münchen.de']) {
+      await adapter.send({ from: 'sender@example.com', to, subject: 'Hi', html: '', text: '' })
+    }
+
+    expect(mock.sentMessages.map((message) => message.to)).toEqual([
+      'user@bücher.de',
+      'ada@münchen.de',
+    ])
+  })
+
   it('passes message unchanged when no rules are configured', async () => {
     const mock = new TestRulesAdapter()
     const adapter = withDeliveryRules(mock, {})

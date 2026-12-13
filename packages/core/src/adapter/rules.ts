@@ -6,7 +6,13 @@ import type {
   EmailSendOptions,
   SendEmailReceipt,
 } from './index'
-import { addressToPath, formatEmailAddress, toAddressList } from './message'
+import {
+  addressToPath,
+  addressToPathOrRaw,
+  formatEmailAddress,
+  normalizeAddressDomain,
+  toAddressList,
+} from './message'
 import { EmailValidationError } from './utils'
 
 /**
@@ -47,11 +53,20 @@ export type DeliveryRulesOptions = {
   suppress?: Iterable<string> | ((address: string) => boolean | Promise<boolean>) | undefined
 }
 
+// Recipients are compared in addressToPath form (IDNA domain, no display name), so string
+// rules must be normalized the same way or Unicode-domain rules never match.
+const normalizeAllowRule = (rule: string): string => {
+  const trimmed = rule.trim()
+  if (trimmed.startsWith('@')) return normalizeAddressDomain(`x${trimmed}`).slice(1).toLowerCase()
+  if (!trimmed.includes('@')) return normalizeAddressDomain(`x@${trimmed}`).slice(2).toLowerCase()
+  return addressToPathOrRaw(trimmed).toLowerCase()
+}
+
 function isAddressAllowed(address: string, allowList: (string | RegExp)[]): boolean {
   const normalized = address.toLowerCase()
   for (const rule of allowList) {
     if (typeof rule === 'string') {
-      const lowerRule = rule.toLowerCase().trim()
+      const lowerRule = normalizeAllowRule(rule)
       if (lowerRule.startsWith('@')) {
         if (normalized.endsWith(lowerRule)) {
           return true
@@ -116,7 +131,8 @@ export function withDeliveryRules(
   if (rules.suppress !== undefined && typeof rules.suppress !== 'function') {
     suppressSet = new Set<string>()
     for (const item of rules.suppress) {
-      suppressSet.add(item.trim().toLowerCase())
+      // Match the addressToPath form used for recipients, so IDN and `Name <addr>` entries work.
+      suppressSet.add(addressToPathOrRaw(item.trim()).toLowerCase())
     }
   }
 
