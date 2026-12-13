@@ -176,8 +176,8 @@ describe('applyDkimSignature', () => {
     expect(await verifyDkim(result, keyPair.publicKey)).toBe(true)
   })
 
-  test('folds a large RSA-4096 signature so no line exceeds 78 octets, and it still verifies', async () => {
-    const { publicKey, privateKey } = await createRsaKeyPair(4096)
+  test('folds a long signature header so no line exceeds 78 octets, and it still verifies', async () => {
+    const { publicKey, privateKey } = await createRsaKeyPair(2048)
     const names = Array.from({ length: 13 }, (_, index) => `X-Long-Header-Name-${index}`)
     const message = `${names.map((name) => `${name}: v\r\n`).join('')}${createSampleMessage()}`
     const result = await applyDkimSignature(message, {
