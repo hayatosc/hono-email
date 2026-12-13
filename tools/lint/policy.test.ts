@@ -485,6 +485,28 @@ test('docs-and-tests check accepts a shared colocated test that imports the modu
     expect(stderr).toContain('packages/core/src/webpack.ts: add a colocated')
   }))
 
+test('docs-and-tests check ignores a tracked doc deleted from the work tree', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(join(cwd, 'docs/gone.md'), '# Gone\n')
+    Bun.spawnSync(['git', 'init', '--quiet'], { cwd })
+    Bun.spawnSync(['git', 'add', 'docs/gone.md'], { cwd })
+    await rm(join(cwd, 'docs/gone.md'))
+    const result = Bun.spawnSync([process.execPath, docsAndTests], { cwd })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('docs-and-tests check allows source folders named plan', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/plan/index.ts': 'export const value = 1\n',
+      'packages/core/src/plan/index.test.ts': "import { value } from './index'\n",
+    })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
 test('docs-and-tests check rejects tracked plan folders', () =>
   withFixture(async (cwd) => {
     const result = await runDocsAndTests(cwd, { 'docs/plans/next.md': '# Next\n' })

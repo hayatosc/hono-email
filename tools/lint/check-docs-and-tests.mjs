@@ -12,7 +12,11 @@ const listed = Bun.spawnSync([
   '--exclude-standard',
 ])
 if (!listed.success) throw new Error(listed.stderr.toString())
-const files = listed.stdout.toString().split('\0').filter(Boolean)
+// --cached still lists files deleted from the work tree but not yet staged.
+const files = listed.stdout
+  .toString()
+  .split('\0')
+  .filter((file) => file !== '' && existsSync(file))
 const fileSet = new Set(files)
 
 /** @type {Map<string, string[]>} */
@@ -61,7 +65,8 @@ for (const path of files.filter(
 
 const planDirectory = /(?:^|\/)(?:plans?|archives?|\.plans?)\//i
 for (const path of files) {
-  if (planDirectory.test(path)) {
+  // Source folders named plan/ or archive/ hold code, not plans.
+  if (planDirectory.test(path) && !/(?:^|\/)src\//.test(path)) {
     problems.push(
       `${path}: plan and archive folders are not tracked. Keep plans in the issue tracker; git history is the archive.`,
     )
