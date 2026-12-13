@@ -373,6 +373,40 @@ const digestSha256 = async (value: string): Promise<string> => {
   return bytesToBase64(new Uint8Array(digest))
 }
 
+const FOLD_WIDTH = 76
+const FOLD = `${CRLF}\t`
+
+// Long keys and many signed fields push an unfolded header past the 998-octet line limit
+// (RFC 5322 §2.1.1). The signature covers this folded text, so relaxed canonicalization of
+// the header as received reproduces the signed bytes.
+const foldDkimHeader = (tags: string[]): string => {
+  // h= may fold after any ':'; other tags fold only between tags.
+  const pieces = tags.flatMap((tag, index) => {
+    const parts = tag.startsWith('h=') ? tag.split(/(?<=:)/) : [tag]
+    if (index < tags.length - 1) parts[parts.length - 1] += ';'
+    return parts.map((text, part) => ({ text, lead: part === 0 ? ' ' : '' }))
+  })
+  let header = 'DKIM-Signature:'
+  let lineLength = header.length
+  for (const { text, lead } of pieces) {
+    if (lineLength + lead.length + text.length > FOLD_WIDTH) {
+      header += `${FOLD}${text}`
+      lineLength = 1 + text.length
+    } else {
+      header += `${lead}${text}`
+      lineLength += lead.length + text.length
+    }
+  }
+  return header
+}
+
+// FWS inside the b= value is removed with the value itself before verification (RFC 6376 §3.5).
+const appendFoldedBase64 = (header: string, value: string): string => {
+  const room = Math.max(0, FOLD_WIDTH - (header.length - header.lastIndexOf('\n') - 1))
+  const rest = value.slice(room).match(/.{1,72}/g) ?? []
+  return [header + value.slice(0, room), ...rest].join(FOLD)
+}
+
 export const applyDkimSignature = async (
   rawMessage: string,
   options: EmailDkimOptions,
@@ -388,17 +422,19 @@ export const applyDkimSignature = async (
   const selectedHeaders = pickHeadersForSigning(headers, headerFieldNames)
   const bodyHash = await digestSha256(canonicalizeBodyRelaxed(body))
   const timestamp = Math.floor(Date.now() / 1000)
-  const dkimHeader = [
-    'DKIM-Signature: v=1',
+  // h= keeps every configured instance: RFC 6376 §5.4.2 treats a missing one as empty, which
+  // is what makes oversigning (listing From twice) reject a From header added later.
+  const dkimHeader = foldDkimHeader([
+    'v=1',
     `a=${algorithm}`,
     'c=relaxed/relaxed',
     `d=${options.domainName}`,
     `s=${options.keySelector}`,
     `t=${timestamp}`,
-    `h=${selectedHeaders.map((header) => header.name).join(':')}`,
+    `h=${headerFieldNames.join(':')}`,
     `bh=${bodyHash}`,
     'b=',
-  ].join('; ')
+  ])
 
   const signingData = `${selectedHeaders
     .map((header) => `${canonicalizeHeaderRelaxed(header.raw)}${CRLF}`)
@@ -414,5 +450,5 @@ export const applyDkimSignature = async (
         )
       : await getSubtleCrypto().sign('RSASSA-PKCS1-v1_5', key, signingBytes)
 
-  return `DKIM-Signature: ${dkimHeader.slice('DKIM-Signature: '.length)}${bytesToBase64(new Uint8Array(signature))}${CRLF}${normalizeLineEndings(rawMessage)}`
+  return `${appendFoldedBase64(dkimHeader, bytesToBase64(new Uint8Array(signature)))}${CRLF}${normalizeLineEndings(rawMessage)}`
 }

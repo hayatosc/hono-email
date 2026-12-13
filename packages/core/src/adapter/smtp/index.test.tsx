@@ -1098,8 +1098,8 @@ describe('sendEmail over SMTP', () => {
 
     expect(receipt.successful).toBe(true)
     expect(data.startsWith('DKIM-Signature: ')).toBe(true)
-    expect(data).toContain(' d=example.com;')
-    expect(data).toContain(' s=test;')
+    expect(data).toMatch(/\sd=example\.com;/)
+    expect(data).toMatch(/\ss=test;/)
     expect(data).toContain(`${CRLF}From: sender@example.com`)
   })
 
@@ -1147,8 +1147,8 @@ describe('sendEmail over SMTP', () => {
     await mock.wait()
 
     expect(receipt.successful).toBe(true)
-    expect(data).toContain(' d=message.example.com;')
-    expect(data).toContain(' s=message;')
+    expect(data).toMatch(/\sd=message\.example\.com;/)
+    expect(data).toMatch(/\ss=message;/)
     expect(data).not.toContain('transport.example.com')
   })
 
@@ -1252,8 +1252,9 @@ describe('sendEmail over SMTP', () => {
       expect(data).not.toContain('DKIM-Signature: ')
     } else {
       expect(data).toStartWith('DKIM-Signature: ')
-      expect(data).toContain(` d=${expectedDomain};`)
-      expect(data).toContain(` s=${expectedSelector};`)
+      // DKIM tags may start a folded line, so any whitespace may precede them.
+      expect(data).toMatch(new RegExp(`\\sd=${expectedDomain.replaceAll('.', '\\.')};`))
+      expect(data).toMatch(new RegExp(`\\ss=${expectedSelector};`))
       expect(data.match(/^DKIM-Signature:/gm)).toHaveLength(1)
     }
   })
@@ -1300,8 +1301,8 @@ describe('sendEmail over SMTP', () => {
     expect(firstReceipt.successful).toBe(true)
     expect(secondReceipt.successful).toBe(true)
     expect(messages).toHaveLength(2)
-    expect(messages[0]).toContain(' d=send.example.com;')
-    expect(messages[1]).toContain(' d=transport.example.com;')
+    expect(messages[0]).toMatch(/\sd=send\.example\.com;/)
+    expect(messages[1]).toMatch(/\sd=transport\.example\.com;/)
     expect(message).not.toHaveProperty('dkim')
     expect(mock.connectCount()).toBe(1)
   })

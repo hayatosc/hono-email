@@ -58,6 +58,74 @@ const createEd25519Pkcs8Key = async (): Promise<string> => {
 const createSampleMessage = (): string =>
   `From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: Test\r\n\r\nHello world`
 
+// An independent RFC 6376 verifier (relaxed/relaxed), so signing is checked against the
+// spec rather than against the signer's own helpers.
+const canonicalHeader = (raw: string): string => {
+  const colon = raw.indexOf(':')
+  const value = raw
+    .slice(colon + 1)
+    .replace(/\r\n(?=[ \t])/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .trim()
+  return `${raw.slice(0, colon).trim().toLowerCase()}:${value}`
+}
+
+const splitHeaderFields = (headerBlock: string): string[] =>
+  headerBlock.split(/\r\n(?![ \t])/).filter((field) => field !== '')
+
+const verifyDkim = async (signed: string, publicKey: CryptoKey): Promise<boolean> => {
+  const [dkimField = '', ...fields] = splitHeaderFields(signed.slice(0, signed.indexOf('\r\n\r\n')))
+  const tags = new Map(
+    dkimField
+      .slice(dkimField.indexOf(':') + 1)
+      .split(';')
+      .map((tag) => tag.replace(/[ \t\r\n]+/g, ''))
+      .map((tag) => [tag.slice(0, tag.indexOf('=')), tag.slice(tag.indexOf('=') + 1)] as const),
+  )
+  const used = new Set<string>()
+  let data = ''
+  for (const name of (tags.get('h') ?? '').split(':')) {
+    // Signing consumes instances from the bottom up.
+    const field = [...fields]
+      .reverse()
+      .find(
+        (candidate) =>
+          !used.has(candidate) &&
+          candidate.slice(0, candidate.indexOf(':')).trim().toLowerCase() === name.toLowerCase(),
+      )
+    // Oversigned names with no remaining instance contribute nothing.
+    if (field === undefined) continue
+    used.add(field)
+    data += `${canonicalHeader(field)}\r\n`
+  }
+  data += canonicalHeader(dkimField.replace(/(;[ \t\r\n]*b=)[^;]*$/, '$1'))
+  const signature = Uint8Array.from(atob(tags.get('b') ?? ''), (char) => char.charCodeAt(0))
+  const bytes = new TextEncoder().encode(data)
+  return tags.get('a') === 'ed25519-sha256'
+    ? crypto.subtle.verify(
+        { name: 'Ed25519' },
+        publicKey,
+        signature,
+        await crypto.subtle.digest('SHA-256', bytes),
+      )
+    : crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, signature, bytes)
+}
+
+const createRsaKeyPair = async (modulusLength: number) => {
+  const keyPair = await crypto.subtle.generateKey(
+    {
+      name: 'RSASSA-PKCS1-v1_5',
+      hash: 'SHA-256',
+      modulusLength,
+      publicExponent: new Uint8Array([1, 0, 1]),
+    },
+    true,
+    ['sign', 'verify'],
+  )
+  const pkcs8 = await crypto.subtle.exportKey('pkcs8', keyPair.privateKey)
+  return { publicKey: keyPair.publicKey, privateKey: toPem('PRIVATE KEY', new Uint8Array(pkcs8)) }
+}
+
 describe('applyDkimSignature', () => {
   test('signs a message with a PKCS#8 private key', async () => {
     const privateKey = await createPkcs8Key()
@@ -105,21 +173,41 @@ describe('applyDkimSignature', () => {
       privateKey: toPem('PRIVATE KEY', new Uint8Array(pkcs8)),
     })
 
-    const dkimLine = result.slice(0, result.indexOf(CRLF))
-    const signatureIndex = dkimLine.lastIndexOf('b=') + 2
-    const signature = Uint8Array.from(atob(dkimLine.slice(signatureIndex)), (char) =>
-      char.charCodeAt(0),
-    )
-    const signedHeaders = 'from:sender@example.com\r\nto:recipient@example.com\r\nsubject:Test\r\n'
-    const unsignedDkim = `dkim-signature:${dkimLine.slice('DKIM-Signature: '.length, signatureIndex)}`
-    const digest = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(`${signedHeaders}${unsignedDkim}`),
-    )
+    expect(await verifyDkim(result, keyPair.publicKey)).toBe(true)
+  })
 
-    expect(
-      await crypto.subtle.verify({ name: 'Ed25519' }, keyPair.publicKey, signature, digest),
-    ).toBe(true)
+  test('folds a large RSA-4096 signature so no line exceeds 78 octets, and it still verifies', async () => {
+    const { publicKey, privateKey } = await createRsaKeyPair(4096)
+    const names = Array.from({ length: 13 }, (_, index) => `X-Long-Header-Name-${index}`)
+    const message = `${names.map((name) => `${name}: v\r\n`).join('')}${createSampleMessage()}`
+    const result = await applyDkimSignature(message, {
+      domainName: 'example.com',
+      keySelector: 'default',
+      privateKey,
+      headerFieldNames: ['From', 'To', ...names],
+    })
+
+    const dkimLines = result.slice(0, result.indexOf('\r\nX-Long')).split('\r\n')
+    expect(Math.max(...dkimLines.map((line) => line.length))).toBeLessThanOrEqual(78)
+    expect(await verifyDkim(result, publicKey)).toBe(true)
+  })
+
+  test('oversigning keeps the extra From in h= so a From added later breaks the signature', async () => {
+    const { publicKey, privateKey } = await createRsaKeyPair(1024)
+    const result = await applyDkimSignature(createSampleMessage(), {
+      domainName: 'example.com',
+      keySelector: 'default',
+      privateKey,
+      headerFieldNames: ['From', 'From', 'Subject'],
+    })
+
+    expect(result).toMatch(/h=From:\s*From:\s*Subject;/)
+    expect(await verifyDkim(result, publicKey)).toBe(true)
+    const tampered = result.replace(
+      'From: sender@example.com',
+      'From: attacker@evil.test\r\nFrom: sender@example.com',
+    )
+    expect(await verifyDkim(tampered, publicKey)).toBe(false)
   })
 
   test('signs with explicit algorithm: ed25519-sha256', async () => {
