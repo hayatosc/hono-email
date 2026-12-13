@@ -449,13 +449,13 @@ export const LinkButton: FC<ButtonProps> = ({
     <a {...props} style={buttonStyle} target={target}>
       <span>
         {raw(
-          `<!--[if mso]><i style="mso-font-width:${leftFontWidth * 100}%;mso-text-raise:${textRaise}" hidden>${'&#8202;'.repeat(leftSpaceCount)}</i><![endif]-->`,
+          `<!--[if mso]><i style="mso-font-width:${leftFontWidth * 100}%;mso-text-raise:${textRaise}">${'&#8202;'.repeat(leftSpaceCount)}</i><![endif]-->`,
         )}
       </span>
       <span style={innerTextStyle}>{children}</span>
       <span>
         {raw(
-          `<!--[if mso]><i style="mso-font-width:${rightFontWidth * 100}%" hidden>${'&#8202;'.repeat(rightSpaceCount)}&#8203;</i><![endif]-->`,
+          `<!--[if mso]><i style="mso-font-width:${rightFontWidth * 100}%">${'&#8202;'.repeat(rightSpaceCount)}&#8203;</i><![endif]-->`,
         )}
       </span>
     </a>

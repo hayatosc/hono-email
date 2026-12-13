@@ -83,6 +83,21 @@ describe('email components', () => {
     expect(html).not.toContain('<button')
   })
 
+  test('LinkButton Outlook spacers add no strict-mode warnings', async () => {
+    const { html, warnings } = await render(
+      <Html>
+        <Body>
+          <LinkButton href="https://example.com" target="_self" style={{ padding: '12px 20px' }}>
+            Start
+          </LinkButton>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).toContain('<!--[if mso]><i style="mso-font-width:')
+    expect(warnings.filter((warning) => warning.includes("'hidden'"))).toEqual([])
+  })
+
   test('renders LinkButton as a link with email-safe defaults', async () => {
     const { html } = await render(
       <Html>
