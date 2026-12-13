@@ -205,7 +205,18 @@ class SmtpProtocolClient {
       await upgraded.opened
       return upgraded
     })
-    this.#socket = await withTimeout(upgrade, this.#responseTimeout, 'SMTP STARTTLS handshake')
+    try {
+      this.#socket = await withTimeout(upgrade, this.#responseTimeout, 'SMTP STARTTLS handshake')
+    } catch (error) {
+      // A handshake that finishes after the timeout yields a socket nothing else will close.
+      upgrade.then(
+        async (late) => {
+          await late.close?.()
+        },
+        () => undefined,
+      )
+      throw error
+    }
     this.#reader = this.#socket.readable.getReader()
     this.#writer = this.#socket.writable.getWriter()
     this.#buffer = ''
