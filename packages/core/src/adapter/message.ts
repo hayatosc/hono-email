@@ -24,6 +24,7 @@ const PROTECTED_CUSTOM_HEADERS = new Set(
   [
     'Bcc',
     'Cc',
+    'Content-Transfer-Encoding',
     'Content-Type',
     'Date',
     'DKIM-Signature',
@@ -739,7 +740,11 @@ const buildRawEmailMessageWithAttachments = (
   }
 
   appendHeader(headers, 'Subject', encodeHeaderValue(message.subject, 'subject'))
-  appendHeader(headers, 'Date', (message.date ?? new Date()).toUTCString())
+  const date = message.date ?? new Date()
+  if (Number.isNaN(date.getTime())) {
+    throw new EmailValidationError('Email date must be a valid Date.')
+  }
+  appendHeader(headers, 'Date', date.toUTCString())
   appendHeader(headers, 'Message-ID', messageId)
   appendHeader(headers, 'MIME-Version', '1.0')
   appendCustomHeaders(headers, message.headers)

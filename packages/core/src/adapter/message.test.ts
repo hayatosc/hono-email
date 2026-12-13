@@ -176,6 +176,18 @@ describe('buildRawEmailMessage empty To', () => {
     ).toContain('\r\nTo: undisclosed-recipients:;\r\n')
   })
 
+  test('rejects an invalid Date instead of writing Date: Invalid Date', () => {
+    expect(() => buildRawEmailMessage(createMessage({ date: new Date('nope') }))).toThrow(
+      'Email date must be a valid Date.',
+    )
+  })
+
+  test('rejects a custom Content-Transfer-Encoding header, which would apply to the multipart root', () => {
+    expect(() =>
+      buildRawEmailMessage(createMessage({ headers: { 'Content-Transfer-Encoding': 'base64' } })),
+    ).toThrow('Content-Transfer-Encoding is managed by hono-email')
+  })
+
   test('still rejects a message without any recipient', () => {
     expect(() => buildRawEmailMessage(createMessage({ to: [] }))).toThrow(
       'to must include at least one address.',
