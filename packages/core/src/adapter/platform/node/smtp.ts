@@ -113,6 +113,10 @@ const toSmtpSocket = (
   hostname: string,
   options?: SmtpConnectorOptions,
 ): SmtpSocket => {
+  // Every socket error also reaches a write callback or the readable stream. After a FIN the
+  // readable side has stopped listening, and Node still emits writeAfterFIN's EPIPE as an
+  // 'error' event, which would crash the process without a listener.
+  socket.on('error', () => {})
   return {
     readable: socketToReadableStream(socket),
     writable: socketToWritableStream(socket),

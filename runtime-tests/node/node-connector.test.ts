@@ -282,3 +282,33 @@ void test('nodeSmtpConnector rejects a write once the server has closed the sock
     await closeServer(server)
   }
 })
+
+void test('nodeSmtpConnector rejects a write after the server half-closes instead of crashing', async () => {
+  const server = createServer((socket) => {
+    socket.end('421 bye\r\n')
+  })
+  await listen(server)
+
+  try {
+    const address = server.address()
+    assert(address !== null && typeof address === 'object')
+
+    const socket = await NodeConnector.connect(
+      { hostname: '127.0.0.1', port: address.port },
+      { secureTransport: 'off' },
+    )
+    await socket.opened
+    const reader = socket.readable.getReader()
+    while (!(await reader.read()).done) {
+      // Drain until the server's FIN detaches the readable side's error listener.
+    }
+    const writer = socket.writable.getWriter()
+    const outcome = await writer.write(new TextEncoder().encode('QUIT\r\n')).then(
+      () => 'resolved',
+      (error: unknown) => (error instanceof Error && 'code' in error ? error.code : 'rejected'),
+    )
+    assert.equal(outcome, 'EPIPE')
+  } finally {
+    await closeServer(server)
+  }
+})
