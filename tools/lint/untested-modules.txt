@@ -13,7 +13,4 @@ packages/core/src/adapter/platform/node/smtp.ts
 packages/core/src/components/content.tsx
 packages/core/src/components/feature.tsx
 packages/core/src/components/layout.tsx
-packages/core/src/css/csstree.ts
 packages/core/src/tailwind/css.ts
-packages/core/src/validate/caniemail-data.ts
-packages/core/src/validate/caniemail.ts
