@@ -603,6 +603,60 @@ describe('openSmtpSession', () => {
     await wait()
   })
 
+  test('sends SMTPUTF8 when only a header address has non-ASCII characters', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-localhost\r\n250 SMTPUTF8\r\n')
+      expect(await server.readLine()).toBe('MAIL FROM:<sender@example.com> SMTPUTF8')
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('354 continue\r\n')
+      await server.readData()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('221 bye\r\n')
+    })
+
+    const session = await openSmtpSession(socket, baseOptions)
+    await session.send({
+      ...sendOptions,
+      mailFrom: 'sender@example.com',
+      rawMessage: `To: 受信者@example.com${CRLF}Subject: Hi${CRLF}${CRLF}本文${CRLF}`,
+    })
+    await session.close()
+    await wait()
+  })
+
+  test('keeps MAIL FROM plain when only the body has non-ASCII characters', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-localhost\r\n250 SMTPUTF8\r\n')
+      expect(await server.readLine()).toBe('MAIL FROM:<sender@example.com>')
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('354 continue\r\n')
+      await server.readData()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('221 bye\r\n')
+    })
+
+    const session = await openSmtpSession(socket, baseOptions)
+    await session.send({
+      ...sendOptions,
+      mailFrom: 'sender@example.com',
+      rawMessage: `To: r@example.com${CRLF}Subject: Hi${CRLF}${CRLF}本文${CRLF}`,
+    })
+    await session.close()
+    await wait()
+  })
+
   test('throws when address has non-ASCII characters and server does not advertise SMTPUTF8', async () => {
     const { socket, wait } = createMockSocket(async (server) => {
       await server.writeResponse('220 ready\r\n')

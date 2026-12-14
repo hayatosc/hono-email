@@ -544,7 +544,13 @@ class ReusableSmtpSession implements SmtpSession {
       throw error
     }
 
-    const mailFromParam = requiresSmtpUtf8 ? ' SMTPUTF8' : ''
+    // Header addresses such as an internationalized To also need SMTPUTF8 (RFC 6531). They
+    // only add the parameter when offered; a server without it got such messages before.
+    const headerEnd = options.rawMessage.search(/\r?\n\r?\n/)
+    const headersNeedSmtpUtf8 =
+      this.#capabilities?.extensions.has('SMTPUTF8') === true &&
+      hasNonAscii(headerEnd >= 0 ? options.rawMessage.slice(0, headerEnd) : options.rawMessage)
+    const mailFromParam = requiresSmtpUtf8 || headersNeedSmtpUtf8 ? ' SMTPUTF8' : ''
     await this.#client.command(`MAIL FROM:<${options.mailFrom}>${mailFromParam}`, [250])
 
     const recipients = await sendRecipients(this.#client, options.recipients)
