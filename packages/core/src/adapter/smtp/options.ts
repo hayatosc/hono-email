@@ -24,7 +24,13 @@ export type ParsedSmtpUrl = {
  * ```
  */
 export const parseSmtpUrl = (rawUrl: string): ParsedSmtpUrl => {
-  const parsed = new URL(rawUrl)
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    // URL's TypeError keeps the input, including any password, in `input` and its message.
+    throw new EmailValidationError('Invalid SMTP URL.')
+  }
   if (parsed.protocol !== 'smtp:' && parsed.protocol !== 'smtps:') {
     throw new EmailValidationError(`Unsupported SMTP URL protocol: ${parsed.protocol}`)
   }
