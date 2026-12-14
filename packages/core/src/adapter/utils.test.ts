@@ -3,9 +3,11 @@ import { describe, expect, test } from 'bun:test'
 import { rejection, throwingRejection } from '../../../../test-utils/promise'
 import {
   EmailValidationError,
+  HttpRequestAbortedError,
   HttpRequestTimeoutError,
   classifyFetchError,
   computeBackoffDelay,
+  fetchAndReadWithTimeoutAndRetry,
   fetchWithTimeoutAndRetry,
   getAbortReasonMessage,
   isPermanentHttpStatus,
@@ -598,9 +600,128 @@ describe('fetchWithTimeoutAndRetry body timeout', () => {
       )
 
     const error = await rejection(
-      fetchWithTimeoutAndRetry(fetchFn, 'https://example.com', {}, { timeout: 20, retry: false }),
+      fetchAndReadWithTimeoutAndRetry(
+        fetchFn,
+        'https://example.com',
+        {},
+        { timeout: 20, retry: false },
+        (response) => response.text(),
+      ),
     )
     expect(error).toBeInstanceOf(HttpRequestTimeoutError)
+  })
+
+  const stalledBody = (status: number) => async (_input: string, init: { signal?: AbortSignal }) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          init.signal?.addEventListener('abort', () => {
+            controller.error(new DOMException('aborted', 'AbortError'))
+          })
+        },
+      }),
+      { status },
+    )
+
+  test('reports a 2xx timeout even when read swallows the body error', async () => {
+    const error = await rejection(
+      fetchAndReadWithTimeoutAndRetry(
+        stalledBody(200),
+        'https://example.com',
+        {},
+        { timeout: 20, retry: false },
+        async (response) => response.text().catch(() => ''),
+      ),
+    )
+    expect(error).toBeInstanceOf(HttpRequestTimeoutError)
+  })
+
+  test('leaves a stalled error-status body to the caller', async () => {
+    const { response, body } = await fetchAndReadWithTimeoutAndRetry(
+      stalledBody(400),
+      'https://example.com',
+      {},
+      { timeout: 20, retry: false },
+      async (response) => response.text().catch(() => 'unreadable'),
+    )
+    expect(response.status).toBe(400)
+    expect(body).toBe('unreadable')
+  })
+
+  test('does not retry when read throws, and rethrows its error', async () => {
+    let attempts = 0
+    const readError = new Error('bad body')
+    const error = await rejection(
+      fetchAndReadWithTimeoutAndRetry(
+        async () => {
+          attempts += 1
+          return new Response('x')
+        },
+        'https://example.com',
+        {},
+        { timeout: 1000, retry: { maxAttempts: 3, initialInterval: 1 } },
+        () => Promise.reject(readError),
+      ),
+    )
+    expect(error).toBe(readError)
+    expect(attempts).toBe(1)
+  })
+
+  test('reports a caller abort during the body read as an abort', async () => {
+    const caller = new AbortController()
+    const promise = fetchAndReadWithTimeoutAndRetry(
+      stalledBody(200),
+      'https://example.com',
+      { signal: caller.signal },
+      { timeout: 1000, retry: false },
+      (response) => response.text(),
+    )
+    setTimeout(() => caller.abort(new Error('stop')), 10)
+    const error = await rejection(promise)
+    expect(error).toBeInstanceOf(HttpRequestAbortedError)
+  })
+
+  test('returns the fetched Response itself, keeping url, redirected and type', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url)
+        return url.pathname === '/start'
+          ? Response.redirect(new URL('/final', url).href, 302)
+          : Response.json({ ok: true })
+      },
+    })
+    try {
+      const fetched: Response[] = []
+      const { response, body } = await fetchAndReadWithTimeoutAndRetry(
+        async (input, init: { signal?: AbortSignal }) => {
+          const result = await fetch(input, init)
+          fetched.push(result)
+          return result
+        },
+        new URL('/start', server.url).href,
+        {},
+        { timeout: 1000, retry: false },
+        async (response): Promise<unknown> => response.json(),
+      )
+      expect(fetched).toEqual([response])
+      expect(fetched[0]).toBe(response)
+      expect(response.redirected).toBe(true)
+      expect(response.url).toBe(new URL('/final', server.url).href)
+      expect(body).toEqual({ ok: true })
+
+      const plain = await fetchWithTimeoutAndRetry(
+        (input, init: { signal?: AbortSignal }) => fetch(input, init),
+        new URL('/start', server.url).href,
+        {},
+        { timeout: 1000, retry: false },
+      )
+      expect(plain.redirected).toBe(true)
+      expect(plain.url).toBe(new URL('/final', server.url).href)
+      expect(await plain.json()).toEqual({ ok: true })
+    } finally {
+      await server.stop(true)
+    }
   })
 
   test('returns the body of a 204 response without failing', async () => {

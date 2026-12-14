@@ -1,6 +1,6 @@
 import type { EmailSendOptions } from '../index'
 import {
-  fetchWithTimeoutAndRetry,
+  fetchAndReadWithTimeoutAndRetry,
   parseRetryAfterMs,
   resolveAdapterFetch,
   validateApiBaseUrl,
@@ -148,7 +148,7 @@ export const RESTConnector = (
             : false
       const timeout = options.timeout ?? 0
       const signal = sendOptions?.signal
-      const response = await fetchWithTimeoutAndRetry(
+      const { response, body: json } = await fetchAndReadWithTimeoutAndRetry(
         fetchImplementation,
         `${apiBaseUrl.replace(/\/$/u, '')}/accounts/${encodeURIComponent(options.accountId)}/email/sending/send`,
         {
@@ -164,9 +164,9 @@ export const RESTConnector = (
           timeout,
           retry,
         },
+        readJsonResponse,
       )
       const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-      const json = await readJsonResponse(response)
       if (!isCloudflareRestResponse(json)) {
         throw new CloudflareEmailConnectorError(
           ['Cloudflare Email REST API returned an unexpected response.'],

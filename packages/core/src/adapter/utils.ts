@@ -345,17 +345,51 @@ export const computeBackoffDelay = (
   return exponential
 }
 
-const NULL_BODY_STATUSES = new Set([101, 204, 205, 304])
+// A caller abort always wins. A timeout after a 2xx is reported as a timeout, since the
+// provider may have accepted the message; after an error status the caller still
+// classifies the failure by status.
+const bodyReadFailure = (
+  error: unknown,
+  response: Response,
+  timer: AbortSignal,
+  callerSignal: AbortSignal | undefined,
+  timeout: number,
+): unknown => {
+  if (callerSignal?.aborted) return new HttpRequestAbortedError(callerSignal)
+  if (timer.aborted && response.ok) return new HttpRequestTimeoutError(timeout, error)
+  return error
+}
 
+type FetchRetryOptions = {
+  timeout?: number | undefined
+  retry?: RequestRetryOptions | boolean | undefined
+}
+
+/**
+ * Fetches with retries; the timeout covers only the response headers. Use
+ * `fetchAndReadWithTimeoutAndRetry` when the body must be read within the timeout.
+ */
 export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal }>(
   fetchFn: (input: string, init: T) => Promise<Response>,
   input: string,
   init: T,
-  options: {
-    timeout?: number | undefined
-    retry?: RequestRetryOptions | boolean | undefined
-  },
-): Promise<Response> => {
+  options: FetchRetryOptions,
+): Promise<Response> =>
+  (await fetchAndReadWithTimeoutAndRetry(fetchFn, input, init, options, async () => undefined))
+    .response
+
+/**
+ * Fetches with retries and runs `read` on the final response while the timeout is still
+ * armed, so a server that sends headers and then stalls cannot hang the send. The
+ * response is the one `fetchFn` returned (its `url`, `redirected` and `type` intact).
+ */
+export const fetchAndReadWithTimeoutAndRetry = async <T extends { signal?: AbortSignal }, R>(
+  fetchFn: (input: string, init: T) => Promise<Response>,
+  input: string,
+  init: T,
+  options: FetchRetryOptions,
+  read: (response: Response) => Promise<R>,
+): Promise<{ response: Response; body: R }> => {
   const timeout = options.timeout ?? DEFAULT_TIMEOUT
   const retryOpts =
     typeof options.retry === 'boolean'
@@ -391,8 +425,9 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
       }, timeout)
     }
 
+    let response: Response
     try {
-      const response = await promise
+      response = await promise
 
       const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
       // Retrying before Retry-After violates the server's request, and sleeping past
@@ -425,35 +460,7 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
         continue
       }
 
-      // The timeout covers the body too: a server that sends headers and then stalls
-      // would otherwise hang the send.
-      const responseInit = {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      }
-      let bytes: ArrayBuffer
-      try {
-        bytes = await response.arrayBuffer()
-      } catch (bodyError: unknown) {
-        // A 2xx timeout or a caller abort is handled below; any other unreadable body
-        // stays the caller's to classify by status, as before.
-        const timedOutAfterAccept = controller.signal.aborted && response.ok
-        if (timedOutAfterAccept || init.signal?.aborted) throw bodyError
-        if (timeoutId !== undefined) clearTimeout(timeoutId)
-        return new Response(
-          new ReadableStream({
-            start(streamController) {
-              streamController.error(bodyError)
-            },
-          }),
-          responseInit,
-        )
-      }
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId)
-      }
-      return new Response(NULL_BODY_STATUSES.has(response.status) ? null : bytes, responseInit)
+      // Fall through with the timer still armed; the body is read below.
     } catch (error: unknown) {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId)
@@ -481,5 +488,19 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
 
       throw error
     }
+
+    // Read failures are not retried: the request already reached the server.
+    let body: R
+    try {
+      body = await read(response)
+    } catch (readError: unknown) {
+      if (timeoutId !== undefined) clearTimeout(timeoutId)
+      throw bodyReadFailure(readError, response, controller.signal, init.signal, timeout)
+    }
+    if (timeoutId !== undefined) clearTimeout(timeoutId)
+    // `read` may swallow the abort (an empty body is a valid answer to it).
+    const swallowed = bodyReadFailure(undefined, response, controller.signal, init.signal, timeout)
+    if (swallowed !== undefined) throw swallowed
+    return { response, body }
   }
 }

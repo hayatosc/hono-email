@@ -2,7 +2,7 @@ import type { EmailMessage, EmailSendOptions, SendEmailReceipt } from '../index'
 import { collectProviderRecipients, failedReceipt, getProviderRecipientError } from './provider'
 import {
   classifyFetchError,
-  fetchWithTimeoutAndRetry,
+  fetchAndReadWithTimeoutAndRetry,
   getAbortReasonMessage,
   isPermanentProviderFailure,
   parseJsonBody,
@@ -120,7 +120,7 @@ export const sendHttpProviderEmail = async <TBody extends HttpProviderBody>(
       method: 'POST',
       ...(signal !== undefined ? { signal } : {}),
     }
-    const response = await fetchWithTimeoutAndRetry(
+    const { response, body } = await fetchAndReadWithTimeoutAndRetry(
       fetchImplementation,
       `${apiBaseUrl.replace(/\/$/u, '')}${request.path}`,
       init,
@@ -128,8 +128,8 @@ export const sendHttpProviderEmail = async <TBody extends HttpProviderBody>(
         ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
         ...(retry !== undefined ? { retry } : {}),
       },
+      readResponseBody,
     )
-    const body = await readResponseBody(response)
     const outcome = provider.readResponse(response, parseJsonBody(body), body, message)
 
     if (!outcome.accepted) {
