@@ -212,10 +212,24 @@ type FailedSendReceipt = {
   accepted: string[]
   rejected: string[]
   errorMessages: string[]
+  permanent?: boolean
+  category?: EmailErrorCategory
+  code?: number | string
+  enhancedCode?: string
+  retryAfterMs?: number
   response?: string
   cause?: unknown
 }
+
+type EmailErrorCategory =
+  'validation' | 'connection' | 'timeout' | 'smtp' | 'recipients_rejected' | 'provider' | 'unknown'
 ```
+
+- `permanent`: `true` when the same message must not be sent again, because a retry cannot succeed (for example a 5xx SMTP reply or a 4xx HTTP validation error) or because the provider may already have accepted it. `false` when the failure is transient and the message was not accepted. `FallbackAdapter` stops at a permanent failure.
+- `category`: High-level classification of the failure.
+- `code`: SMTP reply code (such as `550`) or HTTP status (such as `429`).
+- `enhancedCode`: SMTP enhanced status code (such as `'5.1.1'`).
+- `retryAfterMs`: Suggested delay before retrying, parsed from an HTTP `Retry-After` header.
 
 Narrow on `receipt.successful` to access success or failure fields:
 
@@ -249,6 +263,7 @@ type EmailAttachment = {
   content?: string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
   path?: string
   href?: string
+  httpHeaders?: Record<string, string>
   contentType?: string
   contentDisposition?: 'attachment' | 'inline'
   cid?: string
@@ -272,6 +287,10 @@ Remote URL or data URI to resolve as attachment content. Local files must be rea
 #### `href` <Badge text="Optional" variant="note" size="small" />
 
 Remote URL to fetch as attachment content.
+
+#### `httpHeaders` <Badge text="Optional" variant="note" size="small" />
+
+HTTP request headers sent when fetching `path` or `href`, such as an `Authorization` header.
 
 #### `contentType` <Badge text="Optional" variant="note" size="small" />
 

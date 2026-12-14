@@ -137,7 +137,7 @@ Behavior when one or more recipients are rejected during the SMTP `RCPT TO` comm
 Options passed to `smtp.send(message, options)`.
 
 ```ts
-type SmtpSendOptions = {
+type SmtpSendOptions = EmailSendOptions & {
   dkim?: EmailDkimOptions
   recipientRejectionPolicy?: SmtpRecipientRejectionPolicy
 }
@@ -320,12 +320,16 @@ Attachment limits.
 Options passed to `adapter.send(message, options)` for individual sends. The shared `sendEmail()` helper uses the adapter defaults.
 
 ```ts
-type SesSendOptions = {
+type SesSendOptions = EmailSendOptions & {
   configurationSetName?: string
   tags?: Readonly<Record<string, string>>
+  /** @deprecated Use `signal` instead. */
   abortSignal?: AbortSignal
+  retry?: EmailSendOptions['retry']
 }
 ```
+
+The SES adapter ignores `retry`; the AWS SDK client handles retries.
 
 #### `configurationSetName` <Badge text="Optional" variant="note" size="small" />
 
@@ -490,11 +494,15 @@ Connector targeting the specific Cloudflare infrastructure.
 
 ```ts
 type CloudflareEmailConnector = {
+  kind?: 'rest' | 'workers'
   send(
     request: CloudflareEmailConnectorRequest,
+    options?: EmailSendOptions,
   ): CloudflareEmailConnectorResult | Promise<CloudflareEmailConnectorResult>
 }
 ```
+
+`kind` tells the adapter which payload to build: `'rest'` fills `request.restPayload`, `'workers'` fills `request.workersPayload`, and a connector without `kind` receives both. `options.signal` carries the send's abort signal.
 
 #### CloudflareEmailRestConnectorOptions
 

@@ -542,3 +542,47 @@ test('docs-and-tests check rejects tracked plan folders', () =>
     expect(result.exitCode).toBe(1)
     expect(result.stderr.toString()).toContain('docs/plans/next.md: plan and archive folders')
   }))
+
+const docTypes = join(root, 'tools/lint/check-doc-types.mjs')
+
+async function runDocTypes(cwd: string, files: Record<string, string>) {
+  for (const [path, content] of Object.entries(files)) {
+    await Bun.write(join(cwd, path), content)
+  }
+  Bun.spawnSync(['git', 'init', '--quiet'], { cwd })
+  return Bun.spawnSync([process.execPath, docTypes], { cwd })
+}
+
+const receiptSource =
+  'export type Receipt = EmailSendOptions & {\n  /** Shown in docs. */\n  ok: boolean\n  code?: number\n  retry?: boolean\n}\n'
+
+test('doc-types check reports keys missing from or added to a restated source type', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocTypes(cwd, {
+      'packages/core/src/email.ts': receiptSource,
+      'docs/api.mdx':
+        '```ts\ntype Receipt = {\n  ok: boolean\n  extra?: string\n  retry?: boolean\n}\ntype LocalExample = { anything: 1 }\n```\n',
+    })
+    expect(result.exitCode).toBe(1)
+    const stderr = result.stderr.toString()
+    expect(stderr).toContain(
+      'docs/api.mdx: type Receipt is missing "code", which the source type has.',
+    )
+    expect(stderr).toContain(
+      'docs/api.mdx: type Receipt lists "extra", which the source type does not have.',
+    )
+    expect(stderr).not.toContain('LocalExample')
+  }))
+
+test('doc-types check accepts listed gaps and rejects stale ones', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocTypes(cwd, {
+      'packages/core/src/email.ts': receiptSource,
+      'docs/api.mdx': '```ts\ntype Receipt = EmailSendOptions & {\n  ok: boolean\n}\n```\n',
+      'tools/lint/doc-type-gaps.txt': '# held\nReceipt.code\nReceipt.retry\nReceipt.ok\n',
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString().trim()).toBe(
+      'tools/lint/doc-type-gaps.txt: Receipt.ok is no longer a gap; remove it.',
+    )
+  }))
