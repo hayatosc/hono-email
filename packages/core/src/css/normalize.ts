@@ -268,10 +268,16 @@ export const normalizeDeclarations = (
   themeVariables: Record<string, string>,
 ): Record<string, string> => {
   const normalized: Record<string, string> = {}
+  // A custom property set in the same rule (Tailwind's `--tw-shadow` in `.shadow-md`) is
+  // what `var()` sees there, ahead of the `@property` initial value in the theme.
+  const scope: Record<string, string> = { ...themeVariables }
+  for (const [property, rawValue] of Object.entries(declarations)) {
+    if (property.trim().startsWith('--')) scope[property.trim()] = rawValue.trim()
+  }
 
   for (const [property, rawValue] of Object.entries(declarations)) {
     const normalizedProperty = property.trim().toLowerCase()
-    const normalizedValue = normalizeCssValue(resolveCssVariables(rawValue, themeVariables))
+    const normalizedValue = normalizeCssValue(resolveCssVariables(rawValue, scope))
 
     if (normalizedProperty === '' || normalizedValue === '') {
       continue

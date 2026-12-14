@@ -98,6 +98,18 @@ describe('normalizeDeclarations', () => {
     expect(result['border-block']).toBeUndefined()
   })
 
+  test('a custom property set in the rule wins over the @property initial value', () => {
+    const result = normalizeDeclarations(
+      {
+        '--tw-shadow': '0 4px 6px -1px #0000001a',
+        'box-shadow': 'var(--tw-inset-shadow, 0 0 #0000), var(--tw-shadow)',
+      },
+      { '--tw-shadow': '0 0 #0000' },
+    )
+
+    expect(result['box-shadow']).toBe('0 0 #0000, 0 4px 6px -1px #0000001a')
+  })
+
   test('expands logical border longhands emitted by Tailwind v4', () => {
     expect(
       normalizeDeclarations(
