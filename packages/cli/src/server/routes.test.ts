@@ -77,6 +77,27 @@ describe('createApiRoutes', () => {
     expect(res.status).toBe(404)
   })
 
+  test.each([['text/plain'], ['application/x-www-form-urlencoded'], [undefined]])(
+    'POST render with Content-Type %p is refused before the template loads',
+    async (contentType) => {
+      const res = await app.request('/api/templates/Welcome/render', {
+        method: 'POST',
+        ...(contentType ? { headers: { 'Content-Type': contentType } } : {}),
+        body: JSON.stringify({ props: {} }),
+      })
+      expect(res.status).toBe(415)
+    },
+  )
+
+  test('POST render refuses a body over 1 MiB', async () => {
+    const res = await app.request('/api/templates/Welcome/render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ props: { name: 'x'.repeat(1024 * 1024) } }),
+    })
+    expect(res.status).toBe(413)
+  })
+
   test('POST /api/templates/Welcome/render with invalid JSON uses empty props', async () => {
     const res = await app.request('/api/templates/Welcome/render', {
       method: 'POST',
