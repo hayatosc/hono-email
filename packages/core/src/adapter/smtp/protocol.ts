@@ -349,8 +349,11 @@ class SmtpProtocolClient {
         throw new Error('SMTP connection closed before a complete response was received.')
       }
 
-      this.#buffer += this.#decoder.decode(chunk.value, { stream: true })
-      this.#bufferOctets += chunk.value.byteLength
+      const text = this.#decoder.decode(chunk.value, { stream: true })
+      this.#buffer += text
+      // Count the decoded text, as removal does: invalid bytes become U+FFFD (3 octets),
+      // so counting received bytes here would let the counter drift below the real size.
+      this.#bufferOctets += this.#encoder.encode(text).byteLength
     }
   }
 }

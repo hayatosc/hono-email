@@ -15,7 +15,7 @@ const CRLF = '\r\n'
 const createMockSocket = (
   handler: (server: {
     readLine(): Promise<string>
-    writeResponse(value: string): Promise<void>
+    writeResponse(value: string | Uint8Array): Promise<void>
     readData(): Promise<string>
     close(): Promise<void>
   }) => Promise<void>,
@@ -48,7 +48,8 @@ const createMockSocket = (
 
   const task = handler({
     readLine,
-    writeResponse: (value: string) => writer.write(encoder.encode(value)),
+    writeResponse: (value: string | Uint8Array) =>
+      writer.write(typeof value === 'string' ? encoder.encode(value) : value),
     readData: async () => {
       const lines: string[] = []
       while (true) {
@@ -158,6 +159,23 @@ describe('openSmtpSession', () => {
       SmtpResponseBufferLimitError,
     )
     expect(closed).toBe(true)
+    await wait()
+  })
+
+  test('keeps the buffer cap after lines with invalid UTF-8', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      // Each 0xFF decodes to U+FFFD, three octets once re-encoded.
+      const invalid = new Uint8Array(1000).fill(0xff)
+      await server.writeResponse(
+        Uint8Array.from([...new TextEncoder().encode('220-'), ...invalid, 13, 10]),
+      )
+      await server.writeResponse('x'.repeat(5000))
+      await server.close()
+    })
+
+    expect(await rejection(openSmtpSession(socket, baseOptions))).toBeInstanceOf(
+      SmtpResponseBufferLimitError,
+    )
     await wait()
   })
 
