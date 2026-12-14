@@ -1,5 +1,5 @@
 import { describe, expect, test, beforeAll, afterAll } from 'bun:test'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -508,6 +508,41 @@ describe('startPreviewServer', () => {
       } else {
         Reflect.deleteProperty(globalThis, 'Response')
       }
+    }
+  })
+
+  test('closes Vite when the port is already in use', async () => {
+    const dir = mkdtempSync(join(tempDir, 'port-in-use-'))
+    mkdirSync(join(dir, 'emails'))
+    const marker = join(dir, 'vite-closed')
+    writeFileSync(
+      join(dir, 'vite.config.mjs'),
+      `import { writeFileSync } from 'node:fs'
+export default { plugins: [{ name: 'close-marker', closeBundle() { writeFileSync(${JSON.stringify(marker)}, '') } }] }`,
+    )
+    const blocker = createServer()
+    const port = await new Promise<number>((resolve, reject) => {
+      blocker.listen(0, '127.0.0.1', () => {
+        const address = blocker.address()
+        if (address === null || typeof address === 'string') reject(new Error('no port'))
+        else resolve(address.port)
+      })
+    })
+
+    const originalCwd = process.cwd()
+    process.chdir(dir)
+    try {
+      expect(
+        await throwingRejection(
+          startPreviewServer({ dir: 'emails', port, file: 'vite.config.mjs', tailwind: false }),
+        ),
+      ).toThrow(`port ${port}`)
+      expect(existsSync(marker)).toBe(true)
+    } finally {
+      process.chdir(originalCwd)
+      await new Promise<void>((resolve) => {
+        blocker.close(() => resolve())
+      })
     }
   })
 

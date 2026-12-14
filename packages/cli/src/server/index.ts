@@ -258,6 +258,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
 
   const ssrEnv = vite.environments.ssr
   if (!isRunnableDevEnvironment(ssrEnv)) {
+    await vite.close()
     throw new Error('Vite SSR environment is not runnable')
   }
   const honoApp = createApiRoutes((url) => ssrEnv.runner.import(url), templateDir)
@@ -353,10 +354,16 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     })
   })
 
-  await new Promise<void>((resolve, reject) => {
-    server.on('error', reject)
-    server.listen(port, host, () => resolve())
-  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.on('error', reject)
+      server.listen(port, host, () => resolve())
+    })
+  } catch (err) {
+    // Vite's watchers would otherwise keep the process alive after a failed start.
+    await vite.close()
+    throw err
+  }
 
   vite.config.logger.info(
     `\n  hono-email preview ready → http://${host === '0.0.0.0' ? 'localhost' : host}:${port}\n`,
