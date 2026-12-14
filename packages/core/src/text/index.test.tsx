@@ -11,6 +11,16 @@ describe('plain text HTML boundaries', () => {
     expect(renderPlainText(html)).toBe('Body')
   })
 
+  test('keeps private-use marker characters in text linear and out of heading casing', () => {
+    const noise = '\uE000'.repeat(40_000)
+    const started = performance.now()
+    const text = renderPlainText(`<p>hello ${noise}world</p><h1>Title</h1>`)
+
+    expect(performance.now() - started).toBeLessThan(500)
+    expect(text).toStartWith(`hello ${noise}world`)
+    expect(text).toEndWith('TITLE')
+  })
+
   test('keeps the body when the optional </head> is left out', () => {
     expect(
       renderPlainText(

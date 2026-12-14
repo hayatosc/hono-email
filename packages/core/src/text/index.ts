@@ -19,9 +19,22 @@ const DEFAULT_PLAIN_TEXT_RENDER_OPTIONS: Required<PlainTextRenderOptions> = {
   listBullet: '-',
 }
 
-const HEADING_START = '\uE000'
-const HEADING_END = '\uE001'
-const stripHeadingMarkers = (text: string): string => text.replace(/[\uE000\uE001]/g, '')
+// Document text can contain any character, including private-use ones, so heading markers
+// carry a per-call nonce: text cannot close or open a heading, and a lone marker character
+// cannot make the heading search rescan the rest of the text.
+const createHeadingMarkers = () => {
+  const nonce =
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  const start = `\uE000${nonce}:start\uE001`
+  const end = `\uE000${nonce}:end\uE001`
+  return {
+    start,
+    end,
+    pattern: new RegExp(`${start}([\\s\\S]*?)${end}`, 'g'),
+    strip: (text: string): string => text.replaceAll(start, '').replaceAll(end, ''),
+  }
+}
 
 const VOID_TAGS = new Set([
   'area',
@@ -110,6 +123,7 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
   }
 
   const stack: OpenElement[] = []
+  const markers = createHeadingMarkers()
   let text = ''
 
   for (const token of tokenizeHtml(html)) {
@@ -148,7 +162,7 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
       } else if (tag === 'div') {
         text += '\n'
       } else if (heading) {
-        text += `${HEADING_END}\n\n`
+        text += `${markers.end}\n\n`
       }
       continue
     }
@@ -180,18 +194,17 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
     } else if (tag === 'img') {
       text += formatImage(attributes, resolvedOptions.includeImageAlt)
     } else if (heading) {
-      text += `\n\n${HEADING_START}`
+      text += `\n\n${markers.start}`
     }
   }
 
   const collapsed = collapseWhitespace(decodeHtmlEntities(text))
 
   if (resolvedOptions.headingStyle !== 'uppercase') {
-    return stripHeadingMarkers(collapsed)
+    return markers.strip(collapsed)
   }
 
-  const headingPattern = new RegExp(`${HEADING_START}([\\s\\S]*?)${HEADING_END}`, 'g')
-  return stripHeadingMarkers(
-    collapsed.replace(headingPattern, (_match, heading: string) => heading.toUpperCase()),
+  return markers.strip(
+    collapsed.replace(markers.pattern, (_match, heading: string) => heading.toUpperCase()),
   )
 }
