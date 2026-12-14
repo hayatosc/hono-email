@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
+import { EmailValidationError } from '../utils'
 import { CloudflareEmailAdapter } from './adapter'
 import { RESTConnector, type CloudflareEmailFetch } from './rest'
 
@@ -158,5 +159,29 @@ describe('RESTConnector', () => {
 
     expect(receipt.accepted).toEqual(['a@example.com'])
     expect(receipt.rejected).toEqual(['b@example.com'])
+  })
+})
+
+describe('workers-kind connector errors', () => {
+  const workers = (send: () => Promise<never>) =>
+    CloudflareEmailAdapter({
+      connector: { kind: 'workers', send },
+    }).send({ ...message, to: ['a@example.com', 'b@example.com'] })
+
+  test('a binding error is a transient failure that rejects every recipient', async () => {
+    const receipt = await workers(() => Promise.reject(new Error('binding unavailable')))
+
+    expect(receipt).toMatchObject({
+      successful: false,
+      permanent: false,
+      rejected: ['a@example.com', 'b@example.com'],
+      errorMessages: ['binding unavailable'],
+    })
+  })
+
+  test('a validation error from the connector is permanent', async () => {
+    const receipt = await workers(() => Promise.reject(new EmailValidationError('bad sender')))
+
+    expect(receipt).toMatchObject({ successful: false, category: 'validation', permanent: true })
   })
 })
