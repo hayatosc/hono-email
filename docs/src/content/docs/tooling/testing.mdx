@@ -9,7 +9,7 @@ description: Test your email templates with hono-email.
 
 Pass `onWarning: 'error'` so `render()` throws when any warning is collected:
 
-```ts
+```tsx
 import { expect, test } from 'vitest'
 import { render } from 'hono-email'
 import WelcomeEmail from './welcome-email'
@@ -26,7 +26,7 @@ test('welcome email renders without warnings', async () => {
 
 Use `onWarning: 'silent'` to inspect `result.warnings` without console output:
 
-```ts
+```tsx
 test('welcome email has no warnings', async () => {
   const { warnings } = await render(<WelcomeEmail />, { onWarning: 'silent' })
   expect(warnings).toEqual([])
@@ -37,8 +37,8 @@ test('welcome email has no warnings', async () => {
 
 You can also pass a callback to route warnings into your own collector:
 
-```ts
-const collected: Warning[] = []
+```tsx
+const collected: string[] = []
 await render(<WelcomeEmail />, {
   onWarning: (warning) => collected.push(warning),
 })
