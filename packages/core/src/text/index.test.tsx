@@ -243,6 +243,27 @@ describe('plain text formatting compatibility', () => {
 })
 
 describe('render output', () => {
+  test('applies the documented text options through render()', async () => {
+    const { text } = await render(
+      <Html>
+        <Body>
+          <p>a</p>
+          <hr />
+          <ul>
+            <li>x</li>
+          </ul>
+          <img src="https://example.com/a.png" alt="Logo" />
+        </Body>
+      </Html>,
+      {
+        onWarning: 'silent',
+        text: { hrSeparator: '***', listBullet: '*', includeImageAlt: false },
+      },
+    )
+
+    expect(text).toBe('a\n\n***\n\n* x')
+  })
+
   test('returns plain text with render options', async () => {
     const { text } = await render(
       <Html>

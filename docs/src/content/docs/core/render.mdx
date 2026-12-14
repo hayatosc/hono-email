@@ -146,6 +146,24 @@ How links are rendered in plain text:
 | `'text-only'`     | `Link text`                       |
 | `'href-only'`     | `https://example.com`             |
 
+#### `text.hrSeparator` <Badge text="Optional" variant="note" size="small" />
+
+**Type:** `string` · **Default:** `'---'`
+
+Line written in place of each `<hr>`.
+
+#### `text.listBullet` <Badge text="Optional" variant="note" size="small" />
+
+**Type:** `string` · **Default:** `'-'`
+
+Prefix written before each `<li>` item.
+
+#### `text.includeImageAlt` <Badge text="Optional" variant="note" size="small" />
+
+**Type:** `boolean` · **Default:** `true`
+
+Write each image's `alt` text. Set to `false` to leave images out of the plain text.
+
 ```tsx
 const { html, text } = await render(<WelcomeEmail />, {
   text: {
