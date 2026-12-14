@@ -39,7 +39,15 @@ describe('plain text HTML boundaries', () => {
 
   test('collapses a long whitespace run without a newline in linear time', () => {
     // A quadratic pass needs tens of seconds here and trips the default test timeout.
-    expect(renderPlainText(`<pre>a${' '.repeat(100_000)}b</pre>`)).toBe('a b')
+    expect(renderPlainText(`<p>a${' '.repeat(100_000)}b</p>`)).toBe('a b')
+  })
+
+  test('keeps <pre> whitespace and drops source indentation elsewhere', () => {
+    expect(
+      renderPlainText(
+        '<body>\n  <p>\n    Hello\n    world\n  </p>\n  <pre>\nline 1\n    indented &amp; kept\n</pre>After</body>',
+      ),
+    ).toBe('Hello world\n\nline 1\n    indented & kept\n\nAfter')
   })
 
   test('reads link and image attributes after quoted greater-than signs', () => {

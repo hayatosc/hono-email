@@ -32,6 +32,8 @@ const createHeadingMarkers = () => {
     start,
     end,
     pattern: new RegExp(`${start}([\\s\\S]*?)${end}`, 'g'),
+    preformatted: (index: number): string => `\uE000${nonce}:pre:${index}\uE001`,
+    preformattedPattern: new RegExp(`\uE000${nonce}:pre:(\\d+)\uE001`, 'g'),
     strip: (text: string): string => text.replaceAll(start, '').replaceAll(end, ''),
   }
 }
@@ -56,6 +58,7 @@ const VOID_TAGS = new Set([
 type OpenElement = {
   tag: string
   skipped: boolean
+  preStart?: number
   link?: { href: string; start: number; contentStart: number }
 }
 
@@ -87,6 +90,7 @@ const collapseWhitespace = (text: string): string => {
       // rescans a long run without a newline from every start position.
       .replace(/[ \t]{2,}/g, ' ')
       .replace(/[ \t]\n/g, '\n')
+      .replace(/\n[ \t]/g, '\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
   )
@@ -125,6 +129,9 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
   const stack: OpenElement[] = []
   const markers = createHeadingMarkers()
   let text = ''
+  // <pre> content keeps its whitespace, so it is held out of the collapsing pass.
+  const preformatted: string[] = []
+  let preDepth = 0
 
   for (const token of tokenizeHtml(html)) {
     // `</head>` is optional in HTML, so `<body>` itself closes an open head.
@@ -135,7 +142,8 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
     const parentSkipped = stack.at(-1)?.skipped ?? false
 
     if (token.type === 'text') {
-      if (!parentSkipped) text += token.raw
+      // Outside <pre>, HTML renders any whitespace run, newlines included, as one space.
+      if (!parentSkipped) text += preDepth > 0 ? token.raw : token.raw.replace(/[ \t\n\r\f]+/g, ' ')
       continue
     }
     if (token.type !== 'tag') continue
@@ -150,11 +158,27 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
       if (index >= 0) stack.length = index
       if (parentSkipped) continue
 
+      if (element?.preStart !== undefined) {
+        preDepth -= 1
+        if (preDepth === 0) {
+          // HTML drops one newline right after <pre>, and a final newline adds no line.
+          const content = text
+            .slice(element.preStart)
+            .replace(/^\r?\n/, '')
+            .replace(/\r?\n$/, '')
+          text = `${text.slice(0, element.preStart)}${markers.preformatted(preformatted.length)}\n\n`
+          preformatted.push(decodeHtmlEntities(content).replace(/\u00a0/g, ' '))
+          continue
+        }
+      }
+
       if (element?.link) {
         const { href, start, contentStart } = element.link
         const sourceLabel = html.slice(contentStart, token.start)
-        const leadingWhitespace = sourceLabel.length - sourceLabel.trimStart().length
-        const trailingWhitespace = sourceLabel.length - sourceLabel.trimEnd().length
+        // Outside <pre> the label's edge whitespace was collapsed to one space in `text`.
+        const edge = (raw: number): number => (preDepth > 0 || raw === 0 ? raw : 1)
+        const leadingWhitespace = edge(sourceLabel.length - sourceLabel.trimStart().length)
+        const trailingWhitespace = edge(sourceLabel.length - sourceLabel.trimEnd().length)
         const label = text.slice(start + leadingWhitespace, text.length - trailingWhitespace)
         text = text.slice(0, start) + formatLink(label, href, resolvedOptions.linkFormat)
       } else if (tag === 'p') {
@@ -182,7 +206,14 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
       const href = readAttribute(attributes, 'href')
       if (href !== undefined) element.link = { href, start: text.length, contentStart: token.end }
     }
-    if (!token.selfClosing && !VOID_TAGS.has(tag)) stack.push(element)
+    if (!token.selfClosing && !VOID_TAGS.has(tag)) {
+      stack.push(element)
+      if (!skipped && tag === 'pre') {
+        if (preDepth === 0) text += '\n\n'
+        element.preStart = text.length
+        preDepth += 1
+      }
+    }
     if (skipped) continue
 
     if (tag === 'hr') {
@@ -199,12 +230,15 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
   }
 
   const collapsed = collapseWhitespace(decodeHtmlEntities(text))
+  const cased =
+    resolvedOptions.headingStyle === 'uppercase'
+      ? collapsed.replace(markers.pattern, (_match, heading: string) => heading.toUpperCase())
+      : collapsed
 
-  if (resolvedOptions.headingStyle !== 'uppercase') {
-    return markers.strip(collapsed)
-  }
-
-  return markers.strip(
-    collapsed.replace(markers.pattern, (_match, heading: string) => heading.toUpperCase()),
-  )
+  return markers
+    .strip(cased)
+    .replace(
+      markers.preformattedPattern,
+      (_match, index: string) => preformatted[Number(index)] ?? '',
+    )
 }
