@@ -420,3 +420,166 @@ describe('Void Framework adapter', () => {
     expect(sender).not.toHaveBeenCalled()
   })
 })
+
+describe('Void error contract', () => {
+  const two = { ...message, to: ['a@example.com', 'b@example.com'] }
+
+  test.each([
+    ['INVALID_FROM', 'validation', true],
+    ['INVALID_TO', 'validation', true],
+    ['MIME_ERROR', 'validation', true],
+    ['IDEMPOTENCY_CONFLICT', 'validation', true],
+    ['UNVERIFIED_DESTINATION', 'recipients_rejected', true],
+    ['BINDING_MISSING', 'provider', false],
+    ['QUOTA_EXCEEDED', 'provider', false],
+    ['UPSTREAM_ERROR', 'provider', false],
+    ['SOMETHING_NEW', 'provider', true],
+  ])('a request-level %s is %s, permanent: %p', async (code, category, permanent) => {
+    const receipt = await VoidEmailAdapter({
+      sendEmail: createSender({ ok: false, error: { code, message: `${code} happened` } }),
+    }).send(two)
+
+    expect(receipt).toMatchObject({
+      successful: false,
+      code,
+      category,
+      permanent,
+      accepted: [],
+      rejected: ['a@example.com', 'b@example.com'],
+      errorMessages: [`${code} happened`],
+    })
+  })
+
+  test('a request-level OUTCOME_UNKNOWN is permanent and rejects no one', async () => {
+    const receipt = await VoidEmailAdapter({
+      sendEmail: createSender({ ok: false, error: { code: 'OUTCOME_UNKNOWN', message: 'lost' } }),
+    }).send(two)
+
+    expect(receipt).toMatchObject({
+      successful: false,
+      code: 'OUTCOME_UNKNOWN',
+      permanent: true,
+      rejected: [],
+    })
+  })
+
+  test.each([
+    ['no ids', []],
+    ['a missing recipient', [{ recipient: 'a@example.com', messageId: 'm-1' }]],
+    [
+      'an extra recipient',
+      [
+        { recipient: 'a@example.com', messageId: 'm-1' },
+        { recipient: 'b@example.com', messageId: 'm-2' },
+        { recipient: 'c@example.com', messageId: 'm-3' },
+      ],
+    ],
+    [
+      'a blank message ID',
+      [
+        { recipient: 'a@example.com', messageId: 'm-1' },
+        { recipient: 'b@example.com', messageId: ' ' },
+      ],
+    ],
+  ])('success with %s is an unknown outcome', async (_name, ids) => {
+    const receipt = await VoidEmailAdapter({ sendEmail: createSender({ ok: true, ids }) }).send(two)
+
+    expect(receipt).toMatchObject({ successful: false, code: 'OUTCOME_UNKNOWN', permanent: true })
+  })
+
+  test('mixed per-recipient codes leave the code out and are transient if any code is, like SMTP', async () => {
+    const receipt = await VoidEmailAdapter({
+      sendEmail: createSender({
+        ok: false,
+        deliveries: [
+          {
+            ok: false,
+            recipient: 'a@example.com',
+            error: { code: 'QUOTA_EXCEEDED', message: 'quota' },
+            state: 'rejected',
+          },
+          {
+            ok: false,
+            recipient: 'b@example.com',
+            error: { code: 'INVALID_TO', message: 'bad' },
+            state: 'rejected',
+          },
+        ],
+      }),
+    }).send(two)
+
+    expect(receipt).toMatchObject({
+      successful: false,
+      category: 'provider',
+      permanent: false,
+      accepted: [],
+      rejected: ['a@example.com', 'b@example.com'],
+      errorMessages: ['a@example.com: quota', 'b@example.com: bad'],
+    })
+    expect(receipt).not.toHaveProperty('code')
+  })
+
+  test('a recipient still queued is uncertain and not listed as rejected', async () => {
+    const receipt = await VoidEmailAdapter({
+      sendEmail: createSender({
+        ok: false,
+        deliveries: [
+          { ok: true, recipient: 'a@example.com', messageId: 'm-1' },
+          {
+            ok: false,
+            recipient: 'b@example.com',
+            error: { code: 'UPSTREAM_ERROR', message: 'pending' },
+            state: 'queued',
+          },
+        ],
+      }),
+    }).send(two)
+
+    expect(receipt).toMatchObject({
+      successful: false,
+      code: 'OUTCOME_UNKNOWN',
+      permanent: true,
+      accepted: ['a@example.com'],
+      rejected: [],
+    })
+  })
+
+  test('more than one Reply-To is a validation error before calling Void', async () => {
+    const sendEmail = createSender()
+    const receipt = await VoidEmailAdapter({ sendEmail }).send({
+      ...message,
+      replyTo: ['r1@example.com', 'r2@example.com'],
+    })
+
+    expect(sendEmail).not.toHaveBeenCalled()
+    expect(receipt).toMatchObject({ successful: false, category: 'validation', permanent: true })
+  })
+
+  test('forwards cc, bcc, reply-to and idempotencyKey in the SDK shape', async () => {
+    const sendEmail = createSender({
+      ok: true,
+      ids: ['a@example.com', 'c@example.com', 'd@example.com'].map((recipient, i) => ({
+        recipient,
+        messageId: `m-${i}`,
+      })),
+    })
+    const receipt = await VoidEmailAdapter({ sendEmail }).send({
+      ...message,
+      to: 'a@example.com',
+      cc: 'C <c@example.com>',
+      bcc: 'd@example.com',
+      replyTo: 'Reply <reply@example.com>',
+      idempotencyKey: 'order-42',
+    })
+
+    expect(receipt.successful).toBe(true)
+    expect(sendEmail.mock.calls[0]?.[0]).toMatchObject({
+      from: { email: 'sender@example.com', name: 'Sender' },
+      to: [{ email: 'a@example.com' }],
+      cc: [{ email: 'c@example.com', name: 'C' }],
+      bcc: [{ email: 'd@example.com' }],
+      replyTo: { email: 'reply@example.com', name: 'Reply' },
+      idempotencyKey: 'order-42',
+    })
+  })
+})
