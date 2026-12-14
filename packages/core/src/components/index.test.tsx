@@ -340,6 +340,40 @@ describe('email components', () => {
     expect(html).not.toContain('display:grid')
   })
 
+  test.each([['Grid'], ['Flex']] as const)(
+    '%s gives each mapped item a cell and skips false children',
+    async (kind) => {
+      const items = ['A', 'B', 'C']
+      const showExtra = false as boolean
+      const { html } = await render(
+        <Html>
+          <Body>
+            {kind === 'Grid' ? (
+              <Grid columns={3}>
+                {items.map((item) => (
+                  <Text>{item}</Text>
+                ))}
+                {showExtra && <Text>Extra</Text>}
+              </Grid>
+            ) : (
+              <Flex>
+                {items.map((item) => (
+                  <Text>{item}</Text>
+                ))}
+                {showExtra && <Text>Extra</Text>}
+              </Flex>
+            )}
+          </Body>
+        </Html>,
+        { onWarning: 'silent' },
+      )
+
+      const cells = html.match(/<td[^>]*>\s*<p/g) ?? []
+      expect(cells).toHaveLength(3)
+      expect(html).not.toContain('Extra')
+    },
+  )
+
   test('renders Card as a bordered table container', async () => {
     const { html } = await render(
       <Html>

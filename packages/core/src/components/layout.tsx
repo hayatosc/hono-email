@@ -120,6 +120,13 @@ const renderSpacerCell = (gap: string | undefined, direction: FlexDirection, ind
   return <td aria-hidden="true" style={{ fontSize: '0px', lineHeight: '0px' }} width={gap} />
 }
 
+// One cell per rendered child: a `.map()` result spreads into its items, and `false`,
+// `null` and `undefined` from conditionals render nothing, so they get no cell.
+const toCells = (children: unknown): unknown[] =>
+  (Array.isArray(children) ? children.flat(Infinity) : [children]).filter(
+    (child) => child !== null && child !== undefined && typeof child !== 'boolean',
+  )
+
 const chunkChildren = (children: unknown[], columns: number): unknown[][] => {
   const rows: unknown[][] = []
   for (let index = 0; index < children.length; index += columns) {
@@ -264,7 +271,7 @@ export const Flex: FC<FlexProps> = ({
   style,
   ...props
 }) => {
-  const childArray = Array.isArray(children) ? children : [children]
+  const childArray = toCells(children)
   const gapSpace = toCssSpace(gap)
   const valign = getCellVAlign(align)
   const tableAlign = getTableAlign(justify)
@@ -336,7 +343,7 @@ export const Grid: FC<GridProps> = ({
   style,
   ...props
 }) => {
-  const childArray = Array.isArray(children) ? children : [children]
+  const childArray = toCells(children)
   const columnCount = Math.max(1, Math.floor(columns))
   const gapSpace = toCssSpace(gap)
   const rows = chunkChildren(childArray, columnCount)
