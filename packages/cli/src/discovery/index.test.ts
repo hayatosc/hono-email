@@ -200,3 +200,21 @@ describe('discoverTemplates name collision', () => {
     expect(names).toContain('Dir1Dir2/Component')
   })
 })
+
+describe('discoverTemplates name collisions', () => {
+  test('warns when two files map to the same template name', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hono-email-discovery-collide-'))
+    writeFileSync(join(dir, 'foo-bar.tsx'), 'export default {}')
+    writeFileSync(join(dir, 'FooBar.tsx'), 'export default {}')
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      discoverTemplates(dir)
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]?.[0])).toContain('share the name "FooBar"')
+    } finally {
+      warn.mockRestore()
+      invalidateTemplateDiscovery(dir)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

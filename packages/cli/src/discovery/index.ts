@@ -137,10 +137,28 @@ function scanTemplates(absDir: string): TemplateEntry[] {
   walkDirectory(absDir, files, new Set(), realDir)
   files.sort()
 
-  return files.map((filePath) => ({
+  const entries = files.map((filePath) => ({
     name: templateName(absDir, filePath),
     filePath,
   }))
+  warnNameCollisions(entries)
+  return entries
+}
+
+// Names are PascalCased paths, so `foo-bar.tsx` and `FooBar.tsx` (or `a.tsx` and `a.jsx`)
+// share one; lookups by name then only ever reach the first file.
+function warnNameCollisions(entries: TemplateEntry[]): void {
+  const byName = new Map<string, string[]>()
+  for (const entry of entries) {
+    byName.set(entry.name, [...(byName.get(entry.name) ?? []), entry.filePath])
+  }
+  for (const [name, paths] of byName) {
+    if (paths.length > 1) {
+      console.warn(
+        `[hono-email/cli] Templates share the name "${name}"; only the first is reachable: ${paths.join(', ')}`,
+      )
+    }
+  }
 }
 
 export function discoverTemplates(dir: string): TemplateEntry[] {

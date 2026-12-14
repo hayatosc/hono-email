@@ -145,6 +145,23 @@ export default function Welcome({ name }: { name: string }) {
     expect(existsSync(join(rootDir, 'dist', 'emails', 'welcome.txt'))).toBe(false)
   })
 
+  test('refuses to write two templates to the same output file', async () => {
+    writeFileSync(
+      join(rootDir, 'emails', 'welcome.jsx'),
+      `/** @jsxImportSource hono/jsx */
+export default function Other() {
+  return <html><body><p>Other</p></body></html>
+}`,
+    )
+
+    const summary = await exportTemplates({ dir: 'emails', out: 'dist/emails' })
+
+    expect(summary.exitCode).toBe(1)
+    expect(summary.failed).toHaveLength(1)
+    expect(summary.failed[0]?.error).toContain('welcome.html collides with template')
+    expect(existsSync(join(rootDir, 'dist'))).toBe(false)
+  })
+
   test('exports plain-text files and pretty-printed HTML when options are enabled', async () => {
     const summary = await exportTemplates({
       dir: 'emails',
