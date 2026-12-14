@@ -1,10 +1,20 @@
 import { expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { checkTemplates } from '../commands/check'
+import { exportTemplates } from '../commands/export'
 import { isObject, startPreviewServer, type PreviewServer } from './index'
 
 const previewPackageDir = fileURLToPath(new URL('../..', import.meta.url))
@@ -184,6 +194,30 @@ export default { plugins: [unplugin.vite({
     process.chdir(originalCwd)
     if (request) Object.defineProperty(globalThis, 'Request', request)
     if (response) Object.defineProperty(globalThis, 'Response', response)
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 20000)
+
+test('check and export load the email Tailwind plugin like preview', async () => {
+  const dir = createProject()
+  writeFileSync(join(dir, 'emails/welcome.tsx'), templateSource('text-brand'))
+  writeFileSync(
+    join(dir, 'tailwind.config.cjs'),
+    "module.exports = { theme: { extend: { colors: { brand: '#123456' } } } }",
+  )
+  const originalCwd = process.cwd()
+  process.chdir(dir)
+
+  try {
+    const checked = await checkTemplates({ dir: 'emails' })
+    expect(checked.templates.map((t) => t.error)).toEqual([undefined])
+    expect(checked.exitCode).toBe(0)
+
+    const exported = await exportTemplates({ dir: 'emails', out: 'out' })
+    expect(exported.exitCode).toBe(0)
+    expect(readFileSync(join(dir, 'out/welcome.html'), 'utf-8')).toContain('color:#123456')
+  } finally {
+    process.chdir(originalCwd)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20000)

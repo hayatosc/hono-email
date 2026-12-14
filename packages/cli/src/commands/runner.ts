@@ -1,12 +1,13 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { inlineCidImagesAsDataUrls, render, type EmailAttachment } from 'hono-email'
 import { jsx } from 'hono/jsx'
-import { createServer as createViteServer, isRunnableDevEnvironment } from 'vite'
+import { createServer as createViteServer, isRunnableDevEnvironment, normalizePath } from 'vite'
 
 import type { TemplateEntry } from '../discovery/index.js'
 import { extractPropsSchema, mergePropsWithDefaults, resolveComponent } from '../props/index.js'
+import { loadEmailTailwindPlugins } from '../server/tailwind.js'
 
 export type TemplateLoaderOptions = {
   dir: string
@@ -67,9 +68,27 @@ export async function createTemplateLoader(
     }
   }
 
+  // Same integration as preview, so <Tailwind> templates render here too. A project whose
+  // dependencies mention Tailwind but lack the email plugin keeps working without it.
+  const canonicalTemplateDir = normalizePath(realpathSync(templateDir))
+  const templateDirPrefix = canonicalTemplateDir.endsWith('/')
+    ? canonicalTemplateDir
+    : `${canonicalTemplateDir}/`
+  const plugins = await loadEmailTailwindPlugins({
+    rootDir,
+    tailwind: 'auto',
+    viteConfigFile,
+    optional: true,
+    isTemplateFile: (file) =>
+      typeof file === 'string' &&
+      normalizePath(file).startsWith(templateDirPrefix) &&
+      /\.(tsx|jsx)$/.test(file),
+  })
+
   const vite = await createViteServer({
     root: rootDir,
     configFile: viteConfigFile ?? false,
+    plugins,
     server: {
       middlewareMode: true,
       hmr: false,
