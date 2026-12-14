@@ -599,6 +599,53 @@ describe('sendEmail over SMTP', () => {
     expect(receipt.successful).toBe(true)
   })
 
+  test('opens a new pooled connection when the idle one was closed by the server', async () => {
+    const mock = createMockConnector(async (server, connectionIndex) => {
+      await server.writeResponse('220 smtp.example.com ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 smtp.example.com\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 Accepted\r\n')
+      await server.readLine()
+      await server.writeResponse('354 Continue\r\n')
+      await server.readData()
+      await server.writeResponse(`250 queued ${connectionIndex}\r\n`)
+      if (connectionIndex === 2) {
+        await server.readLine()
+        await server.writeResponse('221 Bye\r\n')
+      }
+    })
+    const serverClosed = createDeferred<void>()
+    const connect = mock.connector.connect.bind(mock.connector)
+    let connections = 0
+    const connector: SmtpConnector = {
+      ...mock.connector,
+      connect: async (...args) => {
+        const socket = await connect(...args)
+        connections += 1
+        return connections === 1 ? { ...socket, closed: serverClosed.promise } : socket
+      },
+    }
+    const smtp = new SmtpTransport({
+      connector,
+      hostname: 'smtp.example.com',
+      port: 465,
+      secure: true,
+    })
+
+    const first = await smtp.send(createEmailMessage('First', 'first@example.com'))
+    serverClosed.resolve()
+    await serverClosed.promise
+    const second = await smtp.send(createEmailMessage('Second', 'second@example.com'))
+    await smtp.close()
+    await mock.wait()
+
+    expect(first).toMatchObject({ successful: true, response: '250 queued 1' })
+    expect(second).toMatchObject({ successful: true, response: '250 queued 2' })
+  })
+
   test('uses multiple SMTP sessions up to pool maxConnections', async () => {
     const firstDataRead = createDeferred<void>()
     const releaseFirstResponse = createDeferred<void>()

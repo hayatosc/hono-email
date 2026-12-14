@@ -56,6 +56,8 @@ export type SmtpSession = {
   close(): Promise<void>
   destroy(): Promise<void>
   send(options: SmtpSendOptions): Promise<SmtpSendResult>
+  /** False once the socket has closed, for example after a server idle timeout. */
+  isOpen?(): boolean
 }
 
 const MAX_SMTP_RESPONSE_BUFFER_OCTETS = 4096
@@ -181,11 +183,25 @@ class SmtpProtocolClient {
   #buffer = ''
   #bufferOctets = 0
 
+  #socketClosed = false
+
   constructor(socket: SmtpSocket, responseTimeout: number | undefined) {
     this.#socket = socket
     this.#responseTimeout = responseTimeout
     this.#reader = socket.readable.getReader()
     this.#writer = socket.writable.getWriter()
+    this.#watchClosed(socket)
+  }
+
+  get socketClosed(): boolean {
+    return this.#socketClosed
+  }
+
+  #watchClosed(socket: SmtpSocket): void {
+    const markClosed = () => {
+      if (this.#socket === socket) this.#socketClosed = true
+    }
+    socket.closed?.then(markClosed, markClosed)
   }
 
   async close(): Promise<void> {
@@ -219,6 +235,7 @@ class SmtpProtocolClient {
     }
     this.#reader = this.#socket.readable.getReader()
     this.#writer = this.#socket.writable.getWriter()
+    this.#watchClosed(this.#socket)
     this.#buffer = ''
     this.#bufferOctets = 0
   }
@@ -446,6 +463,10 @@ class ReusableSmtpSession implements SmtpSession {
 
     this.#closed = true
     await this.#client.close()
+  }
+
+  isOpen(): boolean {
+    return !this.#closed && !this.#client.socketClosed
   }
 
   async send(options: SmtpSendOptions): Promise<SmtpSendResult> {

@@ -425,6 +425,14 @@ export class SmtpTransport implements EmailAdapter {
       throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
     }
 
+    // A server may drop an idle connection (421 + FIN); reusing it would fail the next send.
+    for (const stale of this.#slots.filter(
+      (slot) => !slot.busy && slot.session.isOpen?.() === false,
+    )) {
+      void this.#discardSlot(stale).catch((error: unknown) => {
+        console.debug('SMTP discard closed slot failed:', error)
+      })
+    }
     const availableSlot = this.#slots.find((slot) => !slot.busy)
     if (availableSlot !== undefined) {
       this.#clearSlotIdleTimer(availableSlot)
