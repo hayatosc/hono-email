@@ -20,7 +20,7 @@
     "test": "bun test --path-ignore-patterns='_build' packages/core/src packages/tailwind-plugin/src packages/cli/src docs/src tools/lint",
     "test:coverage": "bun test --coverage --path-ignore-patterns='_build' packages/core/src packages/tailwind-plugin/src packages/cli/src docs/src tools/lint",
     "test:runtime": "bun run test:runtime:node && bun run test:runtime:deno && bun run test:runtime:bun && bun run test:runtime:cloudflare && bun run test:runtime:aws-ses",
-    "test:runtime:aws-ses": "bun test runtime-tests/aws-ses/adapter.test.tsx",
+    "test:runtime:aws-ses": "bun test runtime-tests/aws-ses/adapter.test.tsx && bun run --cwd examples/aws-ses-sqs build && node --test runtime-tests/aws-ses/lambda.test.mjs",
     "test:runtime:node": "tsx --test runtime-tests/node/*.test.ts",
     "test:runtime:deno": "deno test --allow-net --allow-read runtime-tests/deno",
     "test:runtime:bun": "bun test runtime-tests/bun",
