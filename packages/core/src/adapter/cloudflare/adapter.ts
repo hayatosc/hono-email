@@ -14,6 +14,7 @@ import type {
 import {
   addressToPath,
   assertValidEmailAddress,
+  parseSingleEmailAddress,
   toAddressList,
   validateEmailHeaders,
   resolveMessageHeaders,
@@ -69,26 +70,16 @@ const asSingleAddressPath = (
 
 const asRestNameAddress = (address: EmailAddress): string | CloudflareEmailNameAddress => {
   assertValidEmailAddress(address)
-
-  if (typeof address === 'string') {
-    return address
-  }
-
-  return address.name === undefined
-    ? address.address
-    : { address: address.address, name: address.name }
+  // A string such as 'Shop <shop@example.com>' is split so the API gets a bare address.
+  const parsed = parseSingleEmailAddress(address)
+  return parsed.name === undefined ? parsed.address : { address: parsed.address, name: parsed.name }
 }
 
 const asWorkerNameAddress = (address: EmailAddress): string | CloudflareEmailWorkerNameAddress => {
   assertValidEmailAddress(address)
-
-  if (typeof address === 'string') {
-    return address
-  }
-
-  return address.name === undefined
-    ? address.address
-    : { email: address.address, name: address.name }
+  // A string such as 'Shop <shop@example.com>' is split so the API gets a bare address.
+  const parsed = parseSingleEmailAddress(address)
+  return parsed.name === undefined ? parsed.address : { email: parsed.address, name: parsed.name }
 }
 
 const asWorkerReplyTo = (

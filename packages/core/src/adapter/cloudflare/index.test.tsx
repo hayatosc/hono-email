@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { CloudflareEmailAdapter, RESTConnector } from '.'
 import { sendEmail } from '../../index'
 import type { CloudflareEmailFetch, CloudflareEmailFetchInit } from './rest'
+import type { CloudflareEmailConnectorRequest } from './types'
 
 const createMessage = () => ({
   attachments: [
@@ -125,6 +126,70 @@ describe('Cloudflare Email Service adapter', () => {
       category: 'validation',
       permanent: true,
     })
+  })
+
+  test('splits string addresses into the bare address and name the API expects', async () => {
+    const requests: CloudflareEmailConnectorRequest[] = []
+    const send = (kind: 'rest' | 'workers') =>
+      CloudflareEmailAdapter({
+        connector: {
+          kind,
+          send(request) {
+            requests.push(request)
+            return {
+              delivered: ['to@example.com'],
+              permanentBounces: [],
+              queued: [],
+              response: 'ok',
+            }
+          },
+        },
+      }).send({
+        from: ' Shop <shop@example.com> ',
+        replyTo: 'Help <help@example.com>',
+        to: ' Ann <to@example.com> ',
+        subject: 'Hi',
+        html: '<p>Hi</p>',
+        text: 'Hi',
+      })
+
+    await send('rest')
+    await send('workers')
+
+    expect(requests[0]?.restPayload).toMatchObject({
+      from: { address: 'shop@example.com', name: 'Shop' },
+      reply_to: 'help@example.com',
+      to: 'to@example.com',
+    })
+    expect(requests[1]?.workersPayload).toMatchObject({
+      from: { email: 'shop@example.com', name: 'Shop' },
+      replyTo: { email: 'help@example.com', name: 'Help' },
+      to: 'to@example.com',
+    })
+  })
+
+  test('drops a trailing slash from the REST apiBaseUrl', async () => {
+    const urls: string[] = []
+    await CloudflareEmailAdapter({
+      connector: RESTConnector({
+        accountId: 'acc',
+        apiBaseUrl: 'https://api.example.test/client/v4/',
+        apiToken: 't',
+        fetch: async (input) => {
+          urls.push(input)
+          return new Response(
+            JSON.stringify({
+              errors: [],
+              messages: [],
+              result: { delivered: ['to@example.com'], permanent_bounces: [], queued: [] },
+              success: true,
+            }),
+          )
+        },
+      }),
+    }).send(createMessage())
+
+    expect(urls).toEqual(['https://api.example.test/client/v4/accounts/acc/email/sending/send'])
   })
 
   test('sends through the REST API and exposes queued recipients', async () => {

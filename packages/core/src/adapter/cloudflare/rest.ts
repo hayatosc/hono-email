@@ -150,7 +150,7 @@ export const RESTConnector = (
       const signal = sendOptions?.signal
       const response = await fetchWithTimeoutAndRetry(
         fetchImplementation,
-        `${apiBaseUrl}/accounts/${encodeURIComponent(options.accountId)}/email/sending/send`,
+        `${apiBaseUrl.replace(/\/$/u, '')}/accounts/${encodeURIComponent(options.accountId)}/email/sending/send`,
         {
           body: JSON.stringify(request.restPayload),
           headers: {
