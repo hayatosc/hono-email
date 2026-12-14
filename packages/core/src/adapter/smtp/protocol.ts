@@ -184,6 +184,8 @@ class SmtpProtocolClient {
   #bufferOctets = 0
 
   #socketClosed = false
+  #idleRead: ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']> | undefined
+  #idle = false
 
   constructor(socket: SmtpSocket, responseTimeout: number | undefined) {
     this.#socket = socket
@@ -204,9 +206,32 @@ class SmtpProtocolClient {
     socket.closed?.then(markClosed, markClosed)
   }
 
+  /**
+   * Keeps one read pending between transactions. A server only writes unprompted when it
+   * is shutting the connection down (421, then EOF), so any result marks the socket closed.
+   * This also covers connectors whose socket has no `closed` promise, such as Deno's.
+   */
+  watchIdle(): void {
+    if (this.#idleRead !== undefined || this.#socketClosed) return
+    const read = this.#reader.read()
+    this.#idleRead = read
+    this.#idle = true
+    const markClosed = () => {
+      // A reply can arrive before readLine() takes over the read, so only input that
+      // settles before the next command is written counts.
+      if (this.#idle && this.#idleRead === read) this.#socketClosed = true
+    }
+    read.then(markClosed, markClosed)
+  }
+
   async close(): Promise<void> {
-    this.#reader.releaseLock()
-    this.#writer.releaseLock()
+    try {
+      this.#reader.releaseLock()
+      this.#writer.releaseLock()
+    } catch (error) {
+      // Older streams implementations refuse to release a reader with a pending read.
+      console.debug('SMTP stream lock release failed:', error)
+    }
     await this.#socket.close?.()
   }
 
@@ -266,6 +291,7 @@ class SmtpProtocolClient {
   }
 
   async sendRaw(value: string): Promise<void> {
+    this.#idle = false
     await withTimeout(
       this.#writer.write(this.#encoder.encode(value)),
       this.#responseTimeout,
@@ -314,7 +340,9 @@ class SmtpProtocolClient {
         throw new SmtpResponseBufferLimitError()
       }
 
-      const chunk = await this.#reader.read()
+      const pending = this.#idleRead
+      this.#idleRead = undefined
+      const chunk = await (pending ?? this.#reader.read())
       if (chunk.done) {
         throw new Error('SMTP connection closed before a complete response was received.')
       }
@@ -447,6 +475,7 @@ class ReusableSmtpSession implements SmtpSession {
   constructor(client: SmtpProtocolClient, capabilities?: SmtpCapabilities) {
     this.#client = client
     this.#capabilities = capabilities
+    client.watchIdle()
   }
 
   async close(): Promise<void> {
@@ -483,6 +512,14 @@ class ReusableSmtpSession implements SmtpSession {
       throw new Error('SMTP session is closed.')
     }
 
+    try {
+      return await this.#send(options)
+    } finally {
+      if (!this.#closed) this.#client.watchIdle()
+    }
+  }
+
+  async #send(options: SmtpSendOptions): Promise<SmtpSendResult> {
     const hasNonAsciiSender = hasNonAscii(options.mailFrom)
     const hasNonAsciiRecipients = options.recipients.some(hasNonAscii)
     const requiresSmtpUtf8 = hasNonAsciiSender || hasNonAsciiRecipients

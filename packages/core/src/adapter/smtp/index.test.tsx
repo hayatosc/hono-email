@@ -646,6 +646,46 @@ describe('sendEmail over SMTP', () => {
     expect(second).toMatchObject({ successful: true, response: '250 queued 2' })
   })
 
+  test('drops an idle pooled connection after the server announces 421 without a closed promise', async () => {
+    const mock = createMockConnector(async (server, connectionIndex) => {
+      await server.writeResponse('220 smtp.example.com ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 smtp.example.com\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 Accepted\r\n')
+      await server.readLine()
+      await server.writeResponse('354 Continue\r\n')
+      await server.readData()
+      await server.writeResponse(`250 queued ${connectionIndex}\r\n`)
+      if (connectionIndex === 1) {
+        await server.writeResponse('421 4.4.2 idle timeout\r\n')
+      } else {
+        await server.readLine()
+        await server.writeResponse('221 Bye\r\n')
+      }
+    })
+    const smtp = new SmtpTransport({
+      connector: mock.connector,
+      hostname: 'smtp.example.com',
+      port: 465,
+      secure: true,
+    })
+
+    const first = await smtp.send(createEmailMessage('First', 'first@example.com'))
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10)
+    })
+    const second = await smtp.send(createEmailMessage('Second', 'second@example.com'))
+    await smtp.close()
+    await mock.wait()
+
+    expect(first).toMatchObject({ successful: true, response: '250 queued 1' })
+    expect(second).toMatchObject({ successful: true, response: '250 queued 2' })
+    expect(mock.connectCount()).toBe(2)
+  })
+
   test('uses multiple SMTP sessions up to pool maxConnections', async () => {
     const firstDataRead = createDeferred<void>()
     const releaseFirstResponse = createDeferred<void>()
