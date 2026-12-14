@@ -345,6 +345,8 @@ export const computeBackoffDelay = (
   return exponential
 }
 
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304])
+
 export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal }>(
   fetchFn: (input: string, init: T) => Promise<Response>,
   input: string,
@@ -391,9 +393,6 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
 
     try {
       const response = await promise
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId)
-      }
 
       const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
       // Retrying before Retry-After violates the server's request, and sleeping past
@@ -403,6 +402,9 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
         attempt < maxAttempts &&
         (retryAfterMs === undefined || retryAfterMs <= maxInterval)
       if (shouldRetry) {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId)
+        }
         if (response.body) {
           try {
             await response.body.cancel()
@@ -423,7 +425,35 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
         continue
       }
 
-      return response
+      // The timeout covers the body too: a server that sends headers and then stalls
+      // would otherwise hang the send.
+      const responseInit = {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      }
+      let bytes: ArrayBuffer
+      try {
+        bytes = await response.arrayBuffer()
+      } catch (bodyError: unknown) {
+        // A 2xx timeout or a caller abort is handled below; any other unreadable body
+        // stays the caller's to classify by status, as before.
+        const timedOutAfterAccept = controller.signal.aborted && response.ok
+        if (timedOutAfterAccept || init.signal?.aborted) throw bodyError
+        if (timeoutId !== undefined) clearTimeout(timeoutId)
+        return new Response(
+          new ReadableStream({
+            start(streamController) {
+              streamController.error(bodyError)
+            },
+          }),
+          responseInit,
+        )
+      }
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId)
+      }
+      return new Response(NULL_BODY_STATUSES.has(response.status) ? null : bytes, responseInit)
     } catch (error: unknown) {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId)

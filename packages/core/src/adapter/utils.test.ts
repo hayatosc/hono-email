@@ -581,3 +581,36 @@ describe('fetchWithTimeoutAndRetry signal and retry options', () => {
     }
   })
 })
+
+describe('fetchWithTimeoutAndRetry body timeout', () => {
+  test('times out a response whose body stalls after the headers', async () => {
+    const fetchFn = async (_input: string, init: { signal?: AbortSignal }) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"id":'))
+            init.signal?.addEventListener('abort', () => {
+              controller.error(new DOMException('aborted', 'AbortError'))
+            })
+          },
+        }),
+        { status: 200 },
+      )
+
+    const error = await rejection(
+      fetchWithTimeoutAndRetry(fetchFn, 'https://example.com', {}, { timeout: 20, retry: false }),
+    )
+    expect(error).toBeInstanceOf(HttpRequestTimeoutError)
+  })
+
+  test('returns the body of a 204 response without failing', async () => {
+    const response = await fetchWithTimeoutAndRetry(
+      async () => new Response(null, { status: 204 }),
+      'https://example.com',
+      {},
+      { timeout: 1000 },
+    )
+    expect(response.status).toBe(204)
+    expect(await response.text()).toBe('')
+  })
+})
