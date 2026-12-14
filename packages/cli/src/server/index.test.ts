@@ -12,6 +12,7 @@ import {
   detectViteConfigHasTailwind,
   detectTailwindInFile,
   detectTailwindInPackageJson,
+  isAllowedPreviewHost,
   prepareClientHtml,
   serveStaticAsset,
   isObject,
@@ -541,6 +542,9 @@ describe('startPreviewServer', () => {
       server = await startPreviewServer({ dir: 'emails', port })
       expect(await rawRequest('a b')).toStartWith('HTTP/1.1 400')
       expect(await rawRequest(`127.0.0.1:${port}`)).toStartWith('HTTP/1.1 200')
+      expect(await rawRequest(`localhost:${port}`)).toStartWith('HTTP/1.1 200')
+      // A rebound attacker domain is refused on every route, not only Vite's.
+      expect(await rawRequest(`attacker.example:${port}`)).toStartWith('HTTP/1.1 403')
     } finally {
       await server?.close()
       process.chdir(originalCwd)
@@ -603,5 +607,20 @@ describe('startPreviewServer', () => {
     } finally {
       process.chdir(originalCwd)
     }
+  })
+})
+
+describe('isAllowedPreviewHost', () => {
+  test.each([
+    ['localhost:3000', '127.0.0.1', true],
+    ['app.localhost', '127.0.0.1', true],
+    ['127.0.0.1:3000', 'localhost', true],
+    ['[::1]:3000', '127.0.0.1', true],
+    ['192.168.1.2:3000', '127.0.0.1', true],
+    ['attacker.example', '127.0.0.1', false],
+    ['localhost.attacker.example', 'localhost', false],
+    ['my-machine.local:3000', '0.0.0.0', true],
+  ] as const)('Host %p on %p allowed: %p', (header, bindHost, allowed) => {
+    expect(isAllowedPreviewHost(header, bindHost)).toBe(allowed)
   })
 })

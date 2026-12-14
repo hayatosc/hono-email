@@ -134,6 +134,23 @@ export function serveStaticAsset(rootDir: string, pathname: string, res: AssetRe
 
 const TEMPLATE_EXTENSION = /\.(tsx|jsx)$/
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
+
+// DNS rebinding: a page on an attacker's domain that resolves to 127.0.0.1 reaches the
+// server with its own name in Host. A loopback-bound server only answers to local names
+// and IP literals; binding another host is an explicit choice to be reachable by name.
+export function isAllowedPreviewHost(hostHeader: string | undefined, bindHost: string): boolean {
+  if (!LOOPBACK_HOSTS.has(bindHost)) return true
+  if (hostHeader === undefined) return true
+  const hostname = hostHeader.trim().toLowerCase().replace(/:\d+$/, '')
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) ||
+    /^\[[0-9a-f:.]+\]$/.test(hostname)
+  )
+}
+
 export async function startPreviewServer(options: PreviewServerOptions): Promise<PreviewServer> {
   const { dir, port, host = '127.0.0.1', file, tailwind = 'auto', staticDir } = options
 
@@ -269,6 +286,15 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
       pathname = new URL(req.url ?? '/', 'http://localhost').pathname
     } catch {
       res.writeHead(400).end()
+      return
+    }
+
+    if (req.headers.host !== undefined && !URL.canParse(`http://${req.headers.host}`)) {
+      res.writeHead(400).end()
+      return
+    }
+    if (!isAllowedPreviewHost(req.headers.host, host)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Forbidden host')
       return
     }
 
