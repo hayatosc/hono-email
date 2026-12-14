@@ -27,6 +27,7 @@ type Kind =
   | 'server'
   | 'client'
   | 'status408'
+  | 'drop'
   | 'timeout'
   | 'unconfirmed'
   | 'explicit2xx'
@@ -72,6 +73,7 @@ const asKind = (value: unknown): Kind => {
     value === 'server' ||
     value === 'client' ||
     value === 'status408' ||
+    value === 'drop' ||
     value === 'timeout' ||
     value === 'unconfirmed' ||
     value === 'explicit2xx' ||
@@ -152,6 +154,9 @@ const replay = async (
       controller.abort()
       throw new DOMException('The operation was aborted.', 'AbortError')
     }
+    if (kind === 'drop') {
+      throw new TypeError('fetch failed')
+    }
     if (kind === 'timeout') {
       await new Promise<never>((_resolve, reject) => {
         const timer = setTimeout(() => {
@@ -210,7 +215,7 @@ const runQuint = (args: string[]): { status: number | null; output: string } => 
 }
 
 describe('HTTP delivery Quint model', () => {
-  test('the fixed model passes and an unconfirmed 2xx used to fall back', () => {
+  test('the fixed model passes, and the old unconfirmed and timeout handling resent', () => {
     const tests = runQuint(['test', specPath, '--main', 'delivery'])
     expect(tests.status, tests.output).toBe(0)
 
@@ -248,6 +253,25 @@ describe('HTTP delivery Quint model', () => {
     ])
     expect(historical.status, historical.output).toBe(1)
     expect(historical.output).toContain('unconfirmedDoesNotFallBack')
+
+    const timeoutHistorical = runQuint([
+      'run',
+      specPath,
+      '--main',
+      'delivery_timeout_historical',
+      '--backend',
+      'rust',
+      '--max-samples',
+      '200',
+      '--max-steps',
+      '12',
+      '--seed',
+      '1',
+      '--invariant',
+      'timeoutIsNotResent',
+    ])
+    expect(timeoutHistorical.status, timeoutHistorical.output).toBe(1)
+    expect(timeoutHistorical.output).toContain('timeoutIsNotResent')
   }, 120_000)
 
   test('replays finished Quint traces on Resend and FallbackAdapter', async () => {

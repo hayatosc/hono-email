@@ -232,6 +232,18 @@ export const isValidationError = (error: unknown): boolean => {
 }
 
 /**
+ * A send request that reached its `timeout`. The provider may already have received the
+ * payload, so the request is neither retried nor handed to a fallback adapter.
+ */
+export class HttpRequestTimeoutError extends Error {
+  override name = 'TimeoutError'
+
+  constructor(timeout: number, cause: unknown) {
+    super(`HTTP request timed out after ${timeout} ms.`, { cause })
+  }
+}
+
+/**
  * Classifies an unknown fetch or network error into category and permanence.
  */
 export const classifyFetchError = (
@@ -240,6 +252,10 @@ export const classifyFetchError = (
   if (error instanceof Error) {
     if (isValidationError(error)) {
       return { category: 'validation', permanent: true }
+    }
+
+    if (error instanceof HttpRequestTimeoutError) {
+      return { category: 'timeout', permanent: true }
     }
 
     if (isTimeoutError(error)) {
@@ -403,6 +419,11 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
 
       if (init.signal?.aborted) {
         throw error
+      }
+
+      // Only the timer aborts the inner controller.
+      if (controller.signal.aborted) {
+        throw new HttpRequestTimeoutError(timeout, error)
       }
 
       if (attempt < maxAttempts) {

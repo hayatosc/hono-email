@@ -416,10 +416,11 @@ export type FailedSendReceipt = {
    * `true` when the same message must not be sent again. A retry cannot succeed
    * (5xx SMTP replies, 4xx HTTP client/validation errors, malformed addresses,
    * header injections), or the outcome is unknown after the payload may already
-   * have been accepted.
+   * have been accepted (an HTTP or SES request that timed out, an SMTP timeout
+   * after `DATA`).
    * `false` when the failure is transient and the message was not accepted
-   * (4xx SMTP greylisting, 429/5xx HTTP responses, timeouts and dropped
-   * connections before the payload was accepted).
+   * (4xx SMTP greylisting, 429/5xx HTTP responses, SMTP timeouts before `DATA`,
+   * and connections that failed before a response).
    */
   permanent?: boolean
   /**

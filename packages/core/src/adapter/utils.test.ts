@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
-import { throwingRejection } from '../../../../test-utils/promise'
+import { rejection, throwingRejection } from '../../../../test-utils/promise'
 import {
   EmailValidationError,
+  HttpRequestTimeoutError,
   classifyFetchError,
   computeBackoffDelay,
   fetchWithTimeoutAndRetry,
@@ -88,41 +89,34 @@ describe('fetchWithTimeoutAndRetry', () => {
     expect(attempts).toBe(2)
   })
 
-  test('aborts and retries on timeout', async () => {
+  test('does not retry a request that timed out, since the provider may have received it', async () => {
     let attempts = 0
     const fetchFn = async (_input: string, init?: { signal?: AbortSignal }) => {
       attempts++
-      if (attempts === 1) {
-        await new Promise<void>((resolve, reject) => {
-          const timeoutId = setTimeout(() => {
-            resolve()
-          }, 50)
-          if (init && init.signal) {
-            init.signal.addEventListener('abort', () => {
-              clearTimeout(timeoutId)
-              reject(new DOMException('The operation was aborted.', 'AbortError'))
-            })
-          }
+      await new Promise<void>((resolve, reject) => {
+        const timeoutId = setTimeout(() => {
+          resolve()
+        }, 50)
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(timeoutId)
+          reject(new DOMException('The operation was aborted.', 'AbortError'))
         })
-      }
+      })
       return new Response('ok', { status: 200 })
     }
 
-    const res = await fetchWithTimeoutAndRetry(
-      fetchFn,
-      'http://example.com',
-      {},
-      {
-        timeout: 10,
-        retry: {
-          maxAttempts: 2,
-          initialInterval: 1,
-        },
-      },
+    const error = await rejection(
+      fetchWithTimeoutAndRetry(
+        fetchFn,
+        'http://example.com',
+        {},
+        { timeout: 10, retry: { maxAttempts: 3, initialInterval: 1 } },
+      ),
     )
 
-    expect(res.status).toBe(200)
-    expect(attempts).toBe(2)
+    expect(attempts).toBe(1)
+    expect(error).toBeInstanceOf(HttpRequestTimeoutError)
+    expect(classifyFetchError(error)).toEqual({ category: 'timeout', permanent: true })
   })
 
   test('retries on network error throw', async () => {

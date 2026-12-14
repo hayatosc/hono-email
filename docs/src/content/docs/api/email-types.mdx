@@ -225,7 +225,7 @@ type EmailErrorCategory =
   'validation' | 'connection' | 'timeout' | 'smtp' | 'recipients_rejected' | 'provider' | 'unknown'
 ```
 
-- `permanent`: `true` when the same message must not be sent again, because a retry cannot succeed (for example a 5xx SMTP reply or a 4xx HTTP validation error) or because the provider may already have accepted it. `false` when the failure is transient and the message was not accepted. `FallbackAdapter` stops at a permanent failure.
+- `permanent`: `true` when the same message must not be sent again, because a retry cannot succeed (for example a 5xx SMTP reply or a 4xx HTTP validation error) or because the provider may already have accepted it (for example an HTTP request that timed out). `false` when the failure is transient and the message was not accepted. `FallbackAdapter` stops at a permanent failure.
 - `category`: High-level classification of the failure.
 - `code`: SMTP reply code (such as `550`) or HTTP status (such as `429`).
 - `enhancedCode`: SMTP enhanced status code (such as `'5.1.1'`).

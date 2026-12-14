@@ -10,6 +10,7 @@ The loop has at most three attempts. After it stops, fallback may submit the sam
 | ---------------------------------- | ------------------------ | ----------- | ------------------------- |
 | confirmed 2xx (`ok`)               | no                       | false       | no                        |
 | 429, 5xx, connection drop          | yes, until `maxAttempts` | false       | yes, after the loop stops |
+| timeout                            | no                       | true        | no                        |
 | 4xx other than 408 and 429         | no                       | true        | no                        |
 | 408                                | no                       | false       | yes                       |
 | caller abort                       | no                       | false       | no                        |
@@ -30,11 +31,16 @@ An unconfirmed 2xx is a success status whose body is not the provider's error do
 - `abortDoesNotFallBack`
 - `permanentDoesNotFallBack`
 - `unconfirmedDoesNotFallBack`
+- `timeoutIsNotResent`
 - `oneFallback`
 
-## Repaired bug
+A timeout means the request may have reached the provider, so it is sent once. A connection drop (`drop`) failed before a response without timing out and is retried.
+
+## Repaired bugs
 
 `delivery_historical` sets `UNCONFIRMED_IS_TRANSIENT`. An unconfirmed 2xx kept `permanent: false`, and `unconfirmedDoesNotFallBack` fails. The trace is `attempt("unconfirmed")` then `fallback`.
+
+`delivery_timeout_historical` sets `TIMEOUT_IS_TRANSIENT`. The loop retried a timed-out request and the receipt kept `permanent: false`, so `timeoutIsNotResent` fails.
 
 ## How to run
 
@@ -46,10 +52,11 @@ quint test tools/formal/http-delivery/delivery.qnt --main delivery
 quint run tools/formal/http-delivery/delivery.qnt --main delivery --backend rust --max-samples 200 --max-steps 12 --seed 1
 ```
 
-The historical module is expected to exit 1:
+The historical modules are expected to exit 1:
 
 ```sh
 quint run tools/formal/http-delivery/delivery.qnt --main delivery_historical --backend rust --max-samples 200 --max-steps 12 --seed 1 --invariant unconfirmedDoesNotFallBack
+quint run tools/formal/http-delivery/delivery.qnt --main delivery_timeout_historical --backend rust --max-samples 200 --max-steps 12 --seed 1 --invariant timeoutIsNotResent
 ```
 
 `packages/core/src/adapter/http-delivery.quint.test.ts` replays ITF traces on `ResendAdapter` and `FallbackAdapter`. Veil is local only; CI uses the rust backend.

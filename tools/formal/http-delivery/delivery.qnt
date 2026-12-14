@@ -6,15 +6,20 @@
 //   server       5xx, retried, then eligible for fallback
 //   client       other 4xx, not retried, not eligible for fallback
 //   status408    408, not retried (the server was waiting for the request) but eligible for fallback
-//   timeout      the connection failed before a response; retried, then eligible for fallback
+//   drop         the connection failed before a response; retried, then eligible for fallback
+//   timeout      the request reached its timeout; the provider may have received it, so it
+//                is permanent and neither retried nor eligible for fallback
 //   unconfirmed  2xx whose body does not prove the provider rejected the message
 //   explicit2xx  2xx whose body is the provider's error document; not retried, eligible for fallback
 //   abort        the caller aborted; not retried and not eligible for fallback
 //
 // UNCONFIRMED_IS_TRANSIENT is the old classification: an unconfirmed 2xx was permanent=false,
 // so FallbackAdapter submitted the message to the next adapter.
+// TIMEOUT_IS_TRANSIENT is the old timeout handling: the loop retried a timed-out request and
+// the receipt was permanent=false, so FallbackAdapter sent it again as well.
 module delivery_logic {
   const UNCONFIRMED_IS_TRANSIENT: bool
+  const TIMEOUT_IS_TRANSIENT: bool
 
   pure val MAX_ATTEMPTS = 3
   pure val KINDS = Set(
@@ -23,6 +28,7 @@ module delivery_logic {
     "server",
     "client",
     "status408",
+    "drop",
     "timeout",
     "unconfirmed",
     "explicit2xx",
@@ -37,10 +43,12 @@ module delivery_logic {
   var actionTaken: str
 
   pure def retryable(kind: str): bool =
-    kind == "rate" or kind == "server" or kind == "timeout"
+    kind == "rate" or kind == "server" or kind == "drop" or (kind == "timeout" and TIMEOUT_IS_TRANSIENT)
 
   pure def failureIsPermanent(kind: str): bool =
-    kind == "client" or (kind == "unconfirmed" and not(UNCONFIRMED_IS_TRANSIENT))
+    kind == "client" or
+    (kind == "unconfirmed" and not(UNCONFIRMED_IS_TRANSIENT)) or
+    (kind == "timeout" and not(TIMEOUT_IS_TRANSIENT))
 
   action init = all {
     attempts' = 0,
@@ -103,7 +111,7 @@ module delivery_logic {
 
   /// 429, 5xx, and a dropped connection are the only outcomes that wait to retry.
   invariant backoffOnlyAfterRetryable =
-    phase != "backoff" or last == "rate" or last == "server" or last == "timeout"
+    phase != "backoff" or last == "rate" or last == "server" or last == "drop"
 
   /// A 4xx client error, other than 408 and 429, is permanent.
   invariant clientIsPermanent = last != "client" or permanent
@@ -123,12 +131,16 @@ module delivery_logic {
   /// An unconfirmed 2xx is not submitted again. The old classifier violates this.
   invariant unconfirmedDoesNotFallBack = last != "unconfirmed" or fallbackSends == 0
 
+  /// A timed-out request is not sent again: no retry and no fallback. The old handling
+  /// violates this.
+  invariant timeoutIsNotResent = last != "timeout" or (phase != "backoff" and fallbackSends == 0)
+
   /// Fallback runs at most once.
   invariant oneFallback = fallbackSends == 0 or fallbackSends == 1
 }
 
 module delivery {
-  import delivery_logic(UNCONFIRMED_IS_TRANSIENT = false).*
+  import delivery_logic(UNCONFIRMED_IS_TRANSIENT = false, TIMEOUT_IS_TRANSIENT = false).*
 
   run unconfirmedDoesNotFallBackTest = {
     init.then(attempt("unconfirmed")).then(all {
@@ -222,10 +234,25 @@ module delivery {
     })
   }
 
-  run timeoutThenOkTest = {
-    init.then(attempt("timeout")).then(retry).then(attempt("ok")).then(all {
+  run dropThenOkTest = {
+    init.then(attempt("drop")).then(retry).then(attempt("ok")).then(all {
       assert(attempts == 2),
       assert(last == "ok"),
+      assert(fallbackSends == 0),
+      attempts' = attempts,
+      phase' = phase,
+      last' = last,
+      permanent' = permanent,
+      fallbackSends' = fallbackSends,
+      actionTaken' = actionTaken,
+    })
+  }
+
+  run timeoutIsNotResentTest = {
+    init.then(attempt("timeout")).then(all {
+      assert(permanent),
+      assert(phase == "done"),
+      assert(attempts == 1),
       assert(fallbackSends == 0),
       attempts' = attempts,
       phase' = phase,
@@ -238,5 +265,9 @@ module delivery {
 }
 
 module delivery_historical {
-  import delivery_logic(UNCONFIRMED_IS_TRANSIENT = true).*
+  import delivery_logic(UNCONFIRMED_IS_TRANSIENT = true, TIMEOUT_IS_TRANSIENT = false).*
+}
+
+module delivery_timeout_historical {
+  import delivery_logic(UNCONFIRMED_IS_TRANSIENT = false, TIMEOUT_IS_TRANSIENT = true).*
 }

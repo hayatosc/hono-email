@@ -140,6 +140,20 @@ describe('SesAdapter error classification', () => {
     })
   })
 
+  test('classifies an SDK request timeout as permanent so fallback does not resend', async () => {
+    const error = Object.assign(new Error('Connection timed out after 1000 ms'), {
+      name: 'TimeoutError',
+    })
+    const client: SesClient = {
+      send: async () => {
+        throw error
+      },
+    }
+    const receipt = await SesAdapter({ client }).send(createMessage())
+
+    expect(receipt).toMatchObject({ successful: false, category: 'timeout', permanent: true })
+  })
+
   test('immediately fails when signal is already aborted', async () => {
     let sendCalled = false
     const client: SesClient = {
