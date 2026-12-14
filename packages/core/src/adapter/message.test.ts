@@ -71,6 +71,25 @@ describe('buildRawEmailMessage header folding', () => {
     expect(spacedLine).toBe(`Subject: ${spaced}`)
   })
 
+  test('declares the root type of multipart/related as RFC 2387 requires', () => {
+    const inline = {
+      filename: 'logo.png',
+      contentType: 'image/png',
+      content: new Uint8Array([1, 2, 3]),
+      cid: 'logo',
+    }
+    for (const attachments of [
+      [inline],
+      [inline, { filename: 'a.txt', contentType: 'text/plain', content: 'a' }],
+    ]) {
+      const { raw } = buildRawEmailMessage(createMessage({ attachments }))
+      const related = raw.split(CRLF).filter((line) => line.includes('multipart/related'))
+
+      expect(related).toHaveLength(1)
+      expect(related[0]).toContain('type="multipart/alternative"')
+    }
+  })
+
   test('raw MIME builder folds long encoded display names below the RFC 2047 line limit', () => {
     const { raw } = buildRawEmailMessage(
       createMessage({

@@ -876,7 +876,11 @@ const buildRawEmailMessageWithAttachments = (
     appendAlternativeParts(body, alternativeBoundary, message)
   } else if (regularAttachments.length === 0 && inlineAttachments.length > 0) {
     const relatedBoundary = buildBoundary()
-    appendHeader(headers, 'Content-Type', `multipart/related; boundary="${relatedBoundary}"`)
+    appendHeader(
+      headers,
+      'Content-Type',
+      `multipart/related; type="multipart/alternative"; boundary="${relatedBoundary}"`,
+    )
     body.push(`--${relatedBoundary}`)
     appendHeader(body, 'Content-Type', `multipart/alternative; boundary="${alternativeBoundary}"`)
     body.push('')
@@ -892,7 +896,11 @@ const buildRawEmailMessageWithAttachments = (
 
     if (inlineAttachments.length > 0) {
       const relatedBoundary = buildBoundary()
-      appendHeader(body, 'Content-Type', `multipart/related; boundary="${relatedBoundary}"`)
+      appendHeader(
+        body,
+        'Content-Type',
+        `multipart/related; type="multipart/alternative"; boundary="${relatedBoundary}"`,
+      )
       body.push('', `--${relatedBoundary}`)
       appendHeader(body, 'Content-Type', `multipart/alternative; boundary="${alternativeBoundary}"`)
       body.push('')
