@@ -45,4 +45,118 @@ describe('RESTConnector', () => {
 
     expect(receipt).toMatchObject({ successful: false, permanent: true })
   })
+
+  const ok = (result: { delivered: string[]; permanent_bounces: string[]; queued: string[] }) =>
+    Response.json({ errors: [], messages: [], result, success: true })
+
+  const sendWithOptions = (
+    fetch: CloudflareEmailFetch,
+    options: {
+      timeout?: number
+      retry?: boolean | { maxAttempts: number; initialInterval: number }
+    },
+    signal?: AbortSignal,
+  ) =>
+    CloudflareEmailAdapter({
+      connector: RESTConnector({ accountId: 'account', apiToken: 'token', fetch, ...options }),
+    }).send(message, signal === undefined ? undefined : { signal })
+
+  test('does not retry a 5xx by default', async () => {
+    let calls = 0
+    const receipt = await sendWith(async () => {
+      calls += 1
+      return new Response('bad gateway', { status: 502 })
+    })
+
+    expect(calls).toBe(1)
+    expect(receipt).toMatchObject({ successful: false, permanent: false, code: 502 })
+  })
+
+  test('retries a 5xx when retry is enabled, then succeeds', async () => {
+    let calls = 0
+    const receipt = await sendWithOptions(
+      async () => {
+        calls += 1
+        return calls === 1
+          ? new Response('', { status: 503 })
+          : ok({ delivered: ['to@example.com'], permanent_bounces: [], queued: [] })
+      },
+      { retry: { maxAttempts: 2, initialInterval: 1 } },
+    )
+
+    expect(calls).toBe(2)
+    expect(receipt.successful).toBe(true)
+  })
+
+  test('an HTML error page keeps the status and stays transient for 5xx', async () => {
+    const receipt = await sendWith(
+      async () => new Response('<html>502 Bad Gateway</html>', { status: 502 }),
+    )
+
+    expect(receipt).toMatchObject({ successful: false, permanent: false, code: 502 })
+  })
+
+  test('no response before the timeout is a permanent timeout', async () => {
+    const receipt = await sendWithOptions(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'))
+          })
+        }),
+      { timeout: 20 },
+    )
+
+    expect(receipt).toMatchObject({ successful: false, category: 'timeout', permanent: true })
+  })
+
+  test('a 2xx body that stalls past the timeout is a permanent timeout', async () => {
+    const receipt = await sendWithOptions(
+      async (_input, init) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              init.signal?.addEventListener('abort', () => {
+                controller.error(new DOMException('aborted', 'AbortError'))
+              })
+            },
+          }),
+          { status: 200 },
+        ),
+      { timeout: 20 },
+    )
+
+    expect(receipt).toMatchObject({ successful: false, category: 'timeout', permanent: true })
+  })
+
+  test('a caller abort before sending makes no request', async () => {
+    let calls = 0
+    const controller = new AbortController()
+    controller.abort(new Error('stop'))
+    const receipt = await sendWithOptions(
+      async () => {
+        calls += 1
+        return ok({ delivered: [], permanent_bounces: [], queued: [] })
+      },
+      {},
+      controller.signal,
+    )
+
+    expect(calls).toBe(0)
+    expect(receipt).toMatchObject({ successful: false, permanent: false })
+  })
+
+  test('reports permanently bounced recipients as rejected', async () => {
+    const receipt = await CloudflareEmailAdapter({
+      connector: RESTConnector({
+        accountId: 'account',
+        apiToken: 'token',
+        fetch: async () =>
+          ok({ delivered: ['a@example.com'], permanent_bounces: ['b@example.com'], queued: [] }),
+      }),
+    }).send({ ...message, to: ['a@example.com', 'b@example.com'] })
+
+    expect(receipt.accepted).toEqual(['a@example.com'])
+    expect(receipt.rejected).toEqual(['b@example.com'])
+  })
 })
