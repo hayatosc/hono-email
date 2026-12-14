@@ -38,4 +38,12 @@ describe('render pretty output', () => {
 
     expect(prettyPrintHtml(html)).toBe('<p title="a><b">\n  <span>Hi</span>\n</p>')
   })
+
+  test('keeps adjacent inline elements together so no space appears between them', () => {
+    const html = '<p><strong>Total</strong><span>:</span><a href="#">$5</a></p>'
+
+    expect(prettyPrintHtml(html)).toBe(
+      '<p>\n  <strong>Total</strong><span>:</span><a href="#">$5</a>\n</p>',
+    )
+  })
 })
