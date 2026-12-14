@@ -706,6 +706,29 @@ describe('openSmtpSession', () => {
     await wait()
   })
 
+  test('uses AUTH LOGIN when no type is given and the server offers LOGIN but not PLAIN', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-smtp.example.com\r\n250 AUTH LOGIN XOAUTH2\r\n')
+      expect(await server.readLine()).toBe('AUTH LOGIN')
+      await server.writeResponse('334 VXNlcm5hbWU6\r\n')
+      expect(await server.readLine()).toBe(btoa('alice'))
+      await server.writeResponse('334 UGFzc3dvcmQ6\r\n')
+      expect(await server.readLine()).toBe(btoa('S3cr3t!'))
+      await server.writeResponse('235 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('221 bye\r\n')
+    })
+
+    const session = await openSmtpSession(socket, {
+      ...baseOptions,
+      auth: { username: 'alice', password: 'S3cr3t!' },
+    })
+    await session.close()
+    await wait()
+  })
+
   test('throws when STARTTLS is not supported by connector', async () => {
     const { socket, wait } = createMockSocket(async (server) => {
       await server.writeResponse('220 ready\r\n')

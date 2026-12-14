@@ -29,7 +29,6 @@ describe('parseSmtpUrl', () => {
       port: 587,
       secure: 'starttls',
       auth: {
-        type: 'plain',
         username: 'user',
         password: 'pass',
       },
@@ -42,7 +41,6 @@ describe('parseSmtpUrl', () => {
       port: 465,
       secure: true,
       auth: {
-        type: 'plain',
         username: 'user',
         password: 'secret',
       },
@@ -63,7 +61,6 @@ describe('parseSmtpUrl', () => {
       port: 2525,
       secure: 'starttls',
       auth: {
-        type: 'plain',
         username: 'user@example.com',
         password: 'pass#word',
       },

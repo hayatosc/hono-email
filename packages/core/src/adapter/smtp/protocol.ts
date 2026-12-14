@@ -392,6 +392,15 @@ const parseEhloCapabilities = (response: SmtpCommandResponse): SmtpCapabilities 
   return { authMechanisms, extensions }
 }
 
+// Without an explicit type, use LOGIN when the server offers it but not PLAIN (for example
+// Microsoft 365); both send the same credentials over the same connection.
+const resolveDefaultAuth = (capabilities: SmtpCapabilities, auth: SmtpAuth): SmtpAuth =>
+  auth.type === undefined &&
+  !capabilities.authMechanisms.has('PLAIN') &&
+  capabilities.authMechanisms.has('LOGIN')
+    ? { type: 'login', username: auth.username, password: auth.password }
+    : auth
+
 const assertAuthCapability = (capabilities: SmtpCapabilities, auth: SmtpAuth): void => {
   const mechanism = auth.type === 'xoauth2' ? 'XOAUTH2' : auth.type === 'login' ? 'LOGIN' : 'PLAIN'
   if (!capabilities.authMechanisms.has(mechanism)) {
@@ -583,8 +592,9 @@ export const openSmtpSession = async (
     }
 
     if (options.auth !== undefined) {
-      assertAuthCapability(capabilities, options.auth)
-      await authenticate(client, options.auth)
+      const auth = resolveDefaultAuth(capabilities, options.auth)
+      assertAuthCapability(capabilities, auth)
+      await authenticate(client, auth)
     }
 
     return new ReusableSmtpSession(client, capabilities)

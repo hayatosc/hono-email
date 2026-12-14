@@ -50,7 +50,6 @@ export const parseSmtpUrl = (rawUrl: string): ParsedSmtpUrl => {
   const auth =
     parsed.username !== ''
       ? {
-          type: 'plain' as const,
           username: decodeField(parsed.username, 'username'),
           password: decodeField(parsed.password, 'password'),
         }
