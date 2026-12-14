@@ -107,7 +107,7 @@ Greeting timeout in milliseconds.
 
 **Type:** `number`
 
-Socket idle timeout in milliseconds.
+Milliseconds to wait for each SMTP response, and for each write to the socket. It does not close idle pooled connections; use `pool.idleTimeout` for that.
 
 #### `limits` <Badge text="Optional" variant="note" size="small" />
 
@@ -178,7 +178,7 @@ type SmtpAuth =
     }
 ```
 
-- `type`: Mechanism used for SMTP authentication (`'plain'`, `'login'`, or `'xoauth2'`).
+- `type`: Mechanism used for SMTP authentication (`'plain'`, `'login'`, or `'xoauth2'`). When omitted, PLAIN is used, or LOGIN if the server offers LOGIN but not PLAIN.
 - `username`: Username credential (e.g. email address).
 - `password`: Password credential (for `'plain'` and `'login'`).
 - `accessToken`: Static token string or dynamic factory returning an OAuth 2.0 Bearer token (for `'xoauth2'`).
