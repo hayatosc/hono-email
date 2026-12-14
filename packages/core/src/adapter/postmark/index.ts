@@ -12,7 +12,12 @@ import type {
   EmailSendOptions,
   SendEmailReceipt,
 } from '../index'
-import { formatEmailAddress, toAddressList, validateEmailHeaders } from '../message'
+import {
+  formatEmailAddress,
+  toAddressList,
+  validateEmailHeaders,
+  resolveMessageHeaders,
+} from '../message'
 import { requireProviderRecipientError } from '../provider'
 import { EmailValidationError } from '../utils'
 import type { RequestRetryOptions } from '../utils'
@@ -144,9 +149,10 @@ const asAddressField = (
 }
 
 const buildHeaders = (message: EmailMessage): PostmarkHeader[] | undefined => {
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
 
-  const headers = Object.entries(message.headers ?? {}).map(([Name, Value]) => ({ Name, Value }))
+  const headers = Object.entries(messageHeaders ?? {}).map(([Name, Value]) => ({ Name, Value }))
   return headers.length === 0 ? undefined : headers
 }
 

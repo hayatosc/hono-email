@@ -14,6 +14,7 @@ import {
   parseSingleEmailAddress,
   toAddressList,
   validateEmailHeaders,
+  resolveMessageHeaders,
 } from '../message'
 import { collectProviderRecipients, failedReceipt, getProviderRecipientError } from '../provider'
 import { EmailValidationError, classifyFetchError, getAbortReasonMessage } from '../utils'
@@ -49,7 +50,8 @@ const buildInput = async (
   message: EmailMessage,
   limits: EmailAttachmentLimits | undefined,
 ): Promise<VoidEmailSendInput> => {
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
   const from = toVoidAddress(message.from)
   const to = toAddressList(message.to).map(toVoidAddress)
   const cc = toAddressList(message.cc).map(toVoidAddress)
@@ -82,7 +84,7 @@ const buildInput = async (
     ...(cc.length > 0 ? { cc } : {}),
     ...(bcc.length > 0 ? { bcc } : {}),
     ...(replyAddress !== undefined ? { replyTo: replyAddress } : {}),
-    ...(message.headers !== undefined ? { headers: message.headers } : {}),
+    ...(messageHeaders !== undefined ? { headers: messageHeaders } : {}),
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(message.idempotencyKey !== undefined ? { idempotencyKey: message.idempotencyKey } : {}),
   }

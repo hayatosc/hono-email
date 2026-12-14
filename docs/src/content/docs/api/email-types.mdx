@@ -103,7 +103,7 @@ DKIM signing options. See [EmailDkimOptions](#emaildkimoptions).
 
 #### `unsubscribe` <Badge text="Optional" variant="note" size="small" />
 
-RFC 8058 One-Click Unsubscribe options. Automatically adds `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
+RFC 8058 One-Click Unsubscribe options. Automatically adds `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers, including when you call `adapter.send()` directly. A header of the same name in `headers` takes precedence.
 
 ```ts
 type EmailUnsubscribeOptions = {

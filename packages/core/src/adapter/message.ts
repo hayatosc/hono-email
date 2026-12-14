@@ -1,3 +1,4 @@
+import type { EmailUnsubscribeOptions } from '../email'
 import {
   encodeAttachmentContentBase64,
   type ResolvedEmailAttachment,
@@ -494,6 +495,122 @@ const appendHeader = (lines: string[], name: string, value: string): void => {
   appendFoldedHeaderSegment(lines, `${name}: `, value, name)
 }
 
+function containsControlOrNewline(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code < 32 || code === 127) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Merges header maps left to right. Header names are case-insensitive, so a later map replaces
+ * an earlier entry even when the casing differs (the later spelling wins).
+ *
+ * @param headerMaps - Header maps in increasing order of precedence.
+ * @returns Merged headers, or `undefined` when no map was provided.
+ */
+export const mergeEmailHeaders = (
+  ...headerMaps: (EmailHeaders | undefined)[]
+): EmailHeaders | undefined => {
+  let merged: EmailHeaders | undefined
+  for (const map of headerMaps) {
+    if (map === undefined) {
+      continue
+    }
+    merged ??= {}
+    for (const [name, value] of Object.entries(map)) {
+      const lowerName = name.toLowerCase()
+      for (const existing of Object.keys(merged)) {
+        if (existing.toLowerCase() === lowerName) {
+          delete merged[existing]
+        }
+      }
+      merged[name] = value
+    }
+  }
+  return merged
+}
+
+/**
+ * Formats RFC 8058 and RFC 2369 compliant List-Unsubscribe headers.
+ *
+ * Validates `url` and optional `email` to reject control characters, newlines (CRLF header injection),
+ * and invalid formats.
+ *
+ * @param unsubscribe - Unsubscribe URL and optional mailto address.
+ * @returns Headers containing `List-Unsubscribe` and `List-Unsubscribe-Post`.
+ */
+export const formatUnsubscribeHeaders = (
+  unsubscribe: EmailUnsubscribeOptions,
+): Record<string, string> => {
+  if (typeof unsubscribe.url !== 'string' || unsubscribe.url.trim() === '') {
+    throw new EmailValidationError('[hono-email] unsubscribe.url must be a non-empty string.')
+  }
+  if (
+    containsControlOrNewline(unsubscribe.url) ||
+    unsubscribe.url.includes('<') ||
+    unsubscribe.url.includes('>')
+  ) {
+    throw new EmailValidationError(
+      '[hono-email] unsubscribe.url must not contain control characters, newlines, or angle brackets (<, >).',
+    )
+  }
+  if (!/^https?:\/\//i.test(unsubscribe.url)) {
+    throw new EmailValidationError(
+      `[hono-email] unsubscribe.url must use http:// or https:// protocol: "${unsubscribe.url}"`,
+    )
+  }
+
+  if (unsubscribe.email !== undefined) {
+    if (typeof unsubscribe.email !== 'string' || unsubscribe.email.trim() === '') {
+      throw new EmailValidationError(
+        '[hono-email] unsubscribe.email must be a non-empty string when provided.',
+      )
+    }
+    if (
+      containsControlOrNewline(unsubscribe.email) ||
+      unsubscribe.email.includes('<') ||
+      unsubscribe.email.includes('>')
+    ) {
+      throw new EmailValidationError(
+        '[hono-email] unsubscribe.email must not contain control characters, newlines, or angle brackets (<, >).',
+      )
+    }
+    if (!unsubscribe.email.includes('@')) {
+      throw new EmailValidationError(
+        `[hono-email] unsubscribe.email must be a valid email address: "${unsubscribe.email}"`,
+      )
+    }
+  }
+
+  const listUnsubscribe = unsubscribe.email
+    ? `<mailto:${unsubscribe.email.trim()}>, <${unsubscribe.url.trim()}>`
+    : `<${unsubscribe.url.trim()}>`
+
+  return {
+    'List-Unsubscribe': listUnsubscribe,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  }
+}
+
+/**
+ * Returns the headers an adapter sends: `List-Unsubscribe` headers built from
+ * `message.unsubscribe`, overridden by `message.headers`.
+ *
+ * @param message - Message to read headers from.
+ * @returns Headers to send, or `undefined` when there are none.
+ * @throws If `message.unsubscribe` is invalid.
+ */
+export const resolveMessageHeaders = (
+  message: Pick<EmailMessage, 'headers' | 'unsubscribe'>,
+): EmailHeaders | undefined =>
+  message.unsubscribe === undefined
+    ? message.headers
+    : mergeEmailHeaders(formatUnsubscribeHeaders(message.unsubscribe), message.headers)
+
 export const validateEmailHeaders = (headers: EmailHeaders | undefined): void => {
   if (headers === undefined) {
     return
@@ -747,7 +864,7 @@ const buildRawEmailMessageWithAttachments = (
   appendHeader(headers, 'Date', date.toUTCString())
   appendHeader(headers, 'Message-ID', messageId)
   appendHeader(headers, 'MIME-Version', '1.0')
-  appendCustomHeaders(headers, message.headers)
+  appendCustomHeaders(headers, resolveMessageHeaders(message))
 
   const body: string[] = []
   if (attachments.length === 0) {

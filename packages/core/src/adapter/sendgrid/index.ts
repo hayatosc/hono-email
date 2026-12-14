@@ -16,6 +16,7 @@ import {
   parseSingleEmailAddress,
   toAddressList,
   validateEmailHeaders,
+  resolveMessageHeaders,
 } from '../message'
 import { requireProviderRecipientError } from '../provider'
 import { EmailValidationError } from '../utils'
@@ -148,7 +149,8 @@ const buildPayload = async (
   message: EmailMessage,
   options: SendGridAdapterOptions,
 ): Promise<SendGridPayload> => {
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
 
   const to = asMailAddressList(message.to).filter(
     (address, index, list) =>
@@ -191,7 +193,7 @@ const buildPayload = async (
         to,
         ...(cc.length > 0 ? { cc } : {}),
         ...(bcc.length > 0 ? { bcc } : {}),
-        ...(message.headers !== undefined ? { headers: message.headers } : {}),
+        ...(messageHeaders !== undefined ? { headers: messageHeaders } : {}),
       },
     ],
     from: asMailAddress(message.from),

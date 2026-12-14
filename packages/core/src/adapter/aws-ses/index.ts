@@ -3,7 +3,12 @@ import type { Attachment, SendEmailCommandInput } from '@aws-sdk/client-sesv2'
 
 import { preserveOneShotStreams, resolveEmailAttachments } from '../attachment'
 import type { EmailErrorCategory, EmailMessage, SendEmailReceipt } from '../index'
-import { formatEmailAddress, toAddressList, validateEmailHeaders } from '../message'
+import {
+  formatEmailAddress,
+  toAddressList,
+  validateEmailHeaders,
+  resolveMessageHeaders,
+} from '../message'
 import { collectProviderRecipients, failedReceipt } from '../provider'
 import {
   EmailValidationError,
@@ -39,7 +44,8 @@ const buildInput = async (
   defaults: SesAdapterOptions,
   options: SesSendOptions,
 ): Promise<SendEmailCommandInput> => {
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
   const from = formatEmailAddress(message.from)
   const to = toAddressList(message.to).map(formatEmailAddress)
   const cc = toAddressList(message.cc).map(formatEmailAddress)
@@ -64,7 +70,7 @@ const buildInput = async (
     Name,
     Value,
   }))
-  const headers = Object.entries(message.headers ?? {}).map(([Name, Value]) => ({ Name, Value }))
+  const headers = Object.entries(messageHeaders ?? {}).map(([Name, Value]) => ({ Name, Value }))
 
   return {
     FromEmailAddress: from,

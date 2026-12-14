@@ -16,6 +16,7 @@ import {
   formatEmailAddress,
   toAddressList,
   validateEmailHeaders,
+  resolveMessageHeaders,
 } from '../message'
 import { EmailValidationError } from '../utils'
 
@@ -134,7 +135,8 @@ export const buildProviderEmailPayload = async (
   message: EmailMessage,
   options: BuildProviderEmailPayloadOptions = {},
 ): Promise<ProviderEmailPayload> => {
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
 
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   const providerAttachments = attachments.map(buildProviderAttachment)
@@ -156,7 +158,7 @@ export const buildProviderEmailPayload = async (
     ...(providerAttachments.length > 0 ? { attachments: providerAttachments } : {}),
     ...(bcc !== undefined ? { bcc } : {}),
     ...(cc !== undefined ? { cc } : {}),
-    ...(message.headers !== undefined ? { headers: message.headers } : {}),
+    ...(messageHeaders !== undefined ? { headers: messageHeaders } : {}),
     ...(replyTo !== undefined ? { replyTo } : {}),
   }
 }

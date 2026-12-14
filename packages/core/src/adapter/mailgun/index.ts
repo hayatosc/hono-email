@@ -9,7 +9,12 @@ import type {
   EmailSendOptions,
   SendEmailReceipt,
 } from '../index'
-import { formatEmailAddress, toAddressList, validateEmailHeaders } from '../message'
+import {
+  formatEmailAddress,
+  toAddressList,
+  validateEmailHeaders,
+  resolveMessageHeaders,
+} from '../message'
 import { requireProviderRecipientError } from '../provider'
 import { EmailValidationError, bytesToBase64 } from '../utils'
 import type { RequestRetryOptions } from '../utils'
@@ -141,7 +146,7 @@ const buildFormData = async (
   form.append('subject', message.subject)
   form.append('text', message.text)
   form.append('html', message.html)
-  appendCustomHeaders(form, message.headers)
+  appendCustomHeaders(form, resolveMessageHeaders(message))
   appendReplyTo(form, message.replyTo)
 
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)

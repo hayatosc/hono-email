@@ -1,7 +1,12 @@
 import type { Child } from 'hono/jsx'
 
-import { addressToPath, toAddressList } from './adapter/message'
-import { EmailValidationError, type RequestRetryOptions } from './adapter/utils'
+import {
+  addressToPath,
+  formatUnsubscribeHeaders,
+  mergeEmailHeaders,
+  toAddressList,
+} from './adapter/message'
+import type { RequestRetryOptions } from './adapter/utils'
 import type { RenderOptions } from './index'
 import {
   dispatchMailEvent,
@@ -215,9 +220,9 @@ export type EmailMessage = {
   dkim?: EmailDkimOptions
   /**
    * RFC 8058 One-Click Unsubscribe options.
-   * `sendEmail`, `renderEmailMessage` and Mailer turn these into `List-Unsubscribe` and
-   * `List-Unsubscribe-Post` headers. Adapters do not read this field, so when calling
-   * `adapter.send()` directly, pass the headers from `formatUnsubscribeHeaders` instead.
+   * `sendEmail`, `renderEmailMessage`, Mailer and every built-in adapter turn these into
+   * `List-Unsubscribe` and `List-Unsubscribe-Post` headers. A header of the same name in
+   * `headers` takes precedence.
    */
   unsubscribe?: EmailUnsubscribeOptions | undefined
 }
@@ -239,110 +244,11 @@ export type EmailMessage = {
  * }
  * ```
  */
+export { formatUnsubscribeHeaders, mergeEmailHeaders }
+
 export type EmailUnsubscribeOptions = {
   url: string
   email?: string | undefined
-}
-
-function containsControlOrNewline(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i)
-    if (code < 32 || code === 127) {
-      return true
-    }
-  }
-  return false
-}
-
-/**
- * Merges header maps left to right. Header names are case-insensitive, so a later map replaces
- * an earlier entry even when the casing differs (the later spelling wins).
- *
- * @param headerMaps - Header maps in increasing order of precedence.
- * @returns Merged headers, or `undefined` when no map was provided.
- */
-export const mergeEmailHeaders = (
-  ...headerMaps: (EmailHeaders | undefined)[]
-): EmailHeaders | undefined => {
-  let merged: EmailHeaders | undefined
-  for (const map of headerMaps) {
-    if (map === undefined) {
-      continue
-    }
-    merged ??= {}
-    for (const [name, value] of Object.entries(map)) {
-      const lowerName = name.toLowerCase()
-      for (const existing of Object.keys(merged)) {
-        if (existing.toLowerCase() === lowerName) {
-          delete merged[existing]
-        }
-      }
-      merged[name] = value
-    }
-  }
-  return merged
-}
-
-/**
- * Formats RFC 8058 and RFC 2369 compliant List-Unsubscribe headers.
- *
- * Validates `url` and optional `email` to reject control characters, newlines (CRLF header injection),
- * and invalid formats.
- *
- * @param unsubscribe - Unsubscribe URL and optional mailto address.
- * @returns Headers containing `List-Unsubscribe` and `List-Unsubscribe-Post`.
- */
-export const formatUnsubscribeHeaders = (
-  unsubscribe: EmailUnsubscribeOptions,
-): Record<string, string> => {
-  if (typeof unsubscribe.url !== 'string' || unsubscribe.url.trim() === '') {
-    throw new EmailValidationError('[hono-email] unsubscribe.url must be a non-empty string.')
-  }
-  if (
-    containsControlOrNewline(unsubscribe.url) ||
-    unsubscribe.url.includes('<') ||
-    unsubscribe.url.includes('>')
-  ) {
-    throw new EmailValidationError(
-      '[hono-email] unsubscribe.url must not contain control characters, newlines, or angle brackets (<, >).',
-    )
-  }
-  if (!/^https?:\/\//i.test(unsubscribe.url)) {
-    throw new EmailValidationError(
-      `[hono-email] unsubscribe.url must use http:// or https:// protocol: "${unsubscribe.url}"`,
-    )
-  }
-
-  if (unsubscribe.email !== undefined) {
-    if (typeof unsubscribe.email !== 'string' || unsubscribe.email.trim() === '') {
-      throw new EmailValidationError(
-        '[hono-email] unsubscribe.email must be a non-empty string when provided.',
-      )
-    }
-    if (
-      containsControlOrNewline(unsubscribe.email) ||
-      unsubscribe.email.includes('<') ||
-      unsubscribe.email.includes('>')
-    ) {
-      throw new EmailValidationError(
-        '[hono-email] unsubscribe.email must not contain control characters, newlines, or angle brackets (<, >).',
-      )
-    }
-    if (!unsubscribe.email.includes('@')) {
-      throw new EmailValidationError(
-        `[hono-email] unsubscribe.email must be a valid email address: "${unsubscribe.email}"`,
-      )
-    }
-  }
-
-  const listUnsubscribe = unsubscribe.email
-    ? `<mailto:${unsubscribe.email.trim()}>, <${unsubscribe.url.trim()}>`
-    : `<${unsubscribe.url.trim()}>`
-
-  return {
-    'List-Unsubscribe': listUnsubscribe,
-    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-  }
 }
 
 /**
