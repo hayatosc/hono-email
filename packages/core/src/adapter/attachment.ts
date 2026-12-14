@@ -252,25 +252,30 @@ const fetchAttachment = async (
     }
     throw error
   }
-  if (!response.ok) {
-    throw new Error(`Attachment URL returned ${response.status} ${response.statusText}.`)
-  }
+  // An unread body keeps the connection open until it is drained or cancelled.
+  try {
+    if (!response.ok) {
+      throw new Error(`Attachment URL returned ${response.status} ${response.statusText}.`)
+    }
 
-  const contentLength = response.headers.get('content-length')
-  if (contentLength !== null && /^\d+$/.test(contentLength)) {
-    assertAttachmentSizeBytes(Number(contentLength), attachment, limit)
-  }
+    const contentLength = response.headers.get('content-length')
+    if (contentLength !== null && /^\d+$/.test(contentLength)) {
+      assertAttachmentSizeBytes(Number(contentLength), attachment, limit)
+    }
 
-  const contentType = response.headers.get('content-type') ?? undefined
-  const content =
-    response.body === null
-      ? new Uint8Array(await response.arrayBuffer())
-      : await readReadableStream(response.body, attachment, limit)
-  assertAttachmentSizeBytes(content.byteLength, attachment, limit)
-
-  return {
-    content,
-    ...(contentType !== undefined ? { contentType } : {}),
+    const contentType = response.headers.get('content-type') ?? undefined
+    const content =
+      response.body === null
+        ? new Uint8Array(await response.arrayBuffer())
+        : await readReadableStream(response.body, attachment, limit)
+    assertAttachmentSizeBytes(content.byteLength, attachment, limit)
+    return {
+      content,
+      ...(contentType !== undefined ? { contentType } : {}),
+    }
+  } catch (error) {
+    await response.body?.cancel().catch(() => undefined)
+    throw error
   }
 }
 

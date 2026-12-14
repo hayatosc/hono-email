@@ -778,3 +778,52 @@ describe('inlineCidImagesAsDataUrls', () => {
     )
   })
 })
+
+describe('fetched attachment bodies', () => {
+  const cancellableResponse = (
+    init: ResponseInit,
+    chunks: number,
+  ): { response: Response; cancelled: () => boolean } => {
+    let cancelled = false
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ < chunks) controller.enqueue(new Uint8Array(4))
+        else controller.close()
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    return { response: new Response(body, init), cancelled: () => cancelled }
+  }
+
+  const resolveWith = async (response: Response): Promise<unknown> => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = createMockFetch(async () => response)
+    try {
+      await resolveEmailAttachments([{ filename: 'a.bin', href: 'https://example.com/a.bin' }], {
+        maxAttachmentSize: 8,
+      })
+      return undefined
+    } catch (error) {
+      return error
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  }
+
+  test.each([
+    ['an oversize Content-Length', { headers: { 'content-length': '100' } }, 1],
+    ['a body that grows past the limit', {}, 100],
+    ['an error status', { status: 500 }, 1],
+  ] satisfies [string, ResponseInit, number][])(
+    'cancels the body after %s',
+    async (_name, init, chunks) => {
+      const { response, cancelled } = cancellableResponse(init, chunks)
+
+      expect(await resolveWith(response)).toBeInstanceOf(Error)
+      expect(cancelled()).toBe(true)
+    },
+  )
+})
