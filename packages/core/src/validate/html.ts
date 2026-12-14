@@ -31,7 +31,9 @@ const getClientCompatibility = (
 
 const CSS_COMMENT_PATTERN = /\/\*[\s\S]*?\*\//g
 const IMPORTANT_PATTERN = /\s*!important\b/gi
-const CSS_DECLARATION_PATTERN = /([a-z0-9-]+)\s*:\s*([^;}{]+)/gi
+// Starting only at a name boundary keeps matching linear: a long run with no colon is
+// otherwise rescanned from each of its positions.
+const CSS_DECLARATION_PATTERN = /(?<![a-z0-9-])([a-z0-9-]+)\s*:\s*([^;}{]+)/gi
 const CSS_URL_PATTERN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi
 const DANGEROUS_URL_SCHEMES = new Set(['data', 'file', 'javascript', 'vbscript'])
 const DANGEROUS_CSS_URL_SCHEMES = new Set(['file', 'javascript', 'vbscript'])

@@ -854,3 +854,12 @@ describe('Gmail size limits', () => {
     expect(result.warnings).toEqual([])
   })
 })
+
+describe('validateHtml performance', () => {
+  test('scans a long style value without a colon in linear time', () => {
+    const html = `<div style="${'a'.repeat(60_000)}">x</div>`
+    const started = performance.now()
+    validateHtml(html)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+})
