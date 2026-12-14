@@ -251,7 +251,7 @@ type RequestRetryOptions = {
 - `timeout`: Milliseconds before a request is aborted. Default: `30000` (`0` for `RESTConnector`, which means no timeout).
 - `retry`: `false` sends each request once, `true` or an object retries. Defaults: `maxAttempts: 3`, `initialInterval: 1000`, `maxInterval: 10000`, `backoffFactor: 2`, `jitter: 'none'`. `RESTConnector` defaults to `false`.
 - A `429` or `5xx` response, and a connection that fails without a response, are retried until `maxAttempts`. A `Retry-After` longer than `maxInterval` ends retrying.
-- A request that reaches `timeout` is never retried. The provider may already have received it, so the receipt has `category: 'timeout'` and `permanent: true`, and `FallbackAdapter` does not send the message to the next adapter.
+- A request that reaches `timeout` is never retried. The provider may already have received it, so the receipt has `category: 'timeout'` and `permanent: true`, and `FallbackAdapter` does not send the message to the next adapter. A request aborted in flight by the per-send `signal` is reported the same way.
 
 ## Resend Options
 

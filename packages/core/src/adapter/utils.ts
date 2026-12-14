@@ -244,6 +244,18 @@ export class HttpRequestTimeoutError extends Error {
 }
 
 /**
+ * The caller's signal aborted a send request that was already in flight. Like a timeout,
+ * the provider may have received it, so the receipt is permanent.
+ */
+export class HttpRequestAbortedError extends Error {
+  override name = 'AbortError'
+
+  constructor(signal: AbortSignal) {
+    super(getAbortReasonMessage(signal), { cause: signal.reason })
+  }
+}
+
+/**
  * Classifies an unknown fetch or network error into category and permanence.
  */
 export const classifyFetchError = (
@@ -254,7 +266,7 @@ export const classifyFetchError = (
       return { category: 'validation', permanent: true }
     }
 
-    if (error instanceof HttpRequestTimeoutError) {
+    if (error instanceof HttpRequestTimeoutError || error instanceof HttpRequestAbortedError) {
       return { category: 'timeout', permanent: true }
     }
 
@@ -418,7 +430,7 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
       }
 
       if (init.signal?.aborted) {
-        throw error
+        throw new HttpRequestAbortedError(init.signal)
       }
 
       // Only the timer aborts the inner controller.

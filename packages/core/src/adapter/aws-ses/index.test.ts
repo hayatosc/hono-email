@@ -154,6 +154,21 @@ describe('SesAdapter error classification', () => {
     expect(receipt).toMatchObject({ successful: false, category: 'timeout', permanent: true })
   })
 
+  test('reports a caller abort during the SDK request as permanent', async () => {
+    const controller = new AbortController()
+    const client: SesClient = {
+      send: async () => {
+        controller.abort(new Error('caller gave up'))
+        throw new DOMException('The operation was aborted', 'AbortError')
+      },
+    }
+    const receipt = await SesAdapter({ client }).send(createMessage(), {
+      signal: controller.signal,
+    })
+
+    expect(receipt).toMatchObject({ successful: false, category: 'timeout', permanent: true })
+  })
+
   test('immediately fails when signal is already aborted', async () => {
     let sendCalled = false
     const client: SesClient = {

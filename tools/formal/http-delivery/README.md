@@ -13,7 +13,7 @@ The loop has at most three attempts. After it stops, fallback may submit the sam
 | timeout                            | no                       | true        | no                        |
 | 4xx other than 408 and 429         | no                       | true        | no                        |
 | 408                                | no                       | false       | yes                       |
-| caller abort                       | no                       | false       | no                        |
+| caller abort of a request          | no                       | true        | no                        |
 | 2xx error document (`explicit2xx`) | no                       | false       | yes                       |
 | unconfirmed 2xx                    | no                       | true        | no                        |
 

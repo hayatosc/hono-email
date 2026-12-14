@@ -162,15 +162,12 @@ export const SesAdapter = (defaults: SesAdapterOptions): SesEmailAdapter =>
               ? 'timeout'
               : 'connection'
 
-        // A request that timed out may already have reached SES, so it is not handed to a
-        // fallback adapter. An AbortError comes from the caller's signal, which stops the
-        // chain on its own.
+        // A request that timed out, or that the caller aborted while it was in flight, may
+        // already have reached SES, so it must not be sent again.
         const timedOut =
           httpStatus === undefined &&
-          !signal?.aborted &&
-          error instanceof Error &&
-          error.name !== 'AbortError' &&
-          isTimeoutError(error)
+          (signal?.aborted === true ||
+            (error instanceof Error && error.name !== 'AbortError' && isTimeoutError(error)))
         const permanent = isValidation
           ? true
           : httpStatus !== undefined

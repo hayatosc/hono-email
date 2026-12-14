@@ -75,6 +75,32 @@ describe('HTTP send timeouts', () => {
     expect(receipt).toMatchObject({ successful: false, category: 'timeout', permanent: true })
   })
 
+  test('a caller abort of a request in flight is permanent and stops the chain', async () => {
+    const controller = new AbortController()
+    const backup = countingBackup()
+    const receipt = await FallbackAdapter([
+      ResendAdapter({
+        apiKey: 'test',
+        retry: { maxAttempts: 3, initialInterval: 0 },
+        fetch: (_input: string, init: ResendFetchInit) => {
+          setTimeout(() => {
+            controller.abort(new DOMException('Deadline passed', 'TimeoutError'))
+          }, 5)
+          return hangUntilAborted(init.signal)
+        },
+      }),
+      backup.adapter,
+    ]).send(message, { signal: controller.signal })
+
+    expect(backup.sends()).toBe(0)
+    expect(receipt).toMatchObject({
+      successful: false,
+      category: 'timeout',
+      permanent: true,
+      errorMessages: ['Deadline passed'],
+    })
+  })
+
   test('a connection failure without a timeout is still retried', async () => {
     let requests = 0
     const receipt = await ResendAdapter({

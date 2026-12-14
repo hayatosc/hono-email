@@ -144,11 +144,11 @@ type EmailSendOptions = {
 
 #### `signal` <Badge text="Optional" variant="note" size="small" />
 
-An `AbortSignal` used to cancel the send operation.
+An `AbortSignal` used to cancel the send operation. An abort that interrupts a request the provider may already have received returns `permanent: true`, so the message is not sent again; an abort before that returns `permanent: false`. `FallbackAdapter` stops after any abort.
 
 - **HTTP-based adapters** (Resend, SendGrid, Postmark, Mailgun, Cloudflare REST): Cancels in-flight HTTP requests and retry backoff sleeps immediately.
 - **SES adapter**: Forwards the signal to the AWS SDK `SesClient.send()` method.
-- **SMTP adapter (`SmtpTransport`)**: Cancels pre-send, queued connection waiters, connection opening, and in-flight session exchanges, closing the underlying socket and returning a non-permanent timeout failure receipt.
+- **SMTP adapter (`SmtpTransport`)**: Cancels pre-send, queued connection waiters, connection opening, and in-flight session exchanges, closing the underlying socket and returning a `category: 'timeout'` failure receipt. It is permanent once the message body has been written.
 - **Cloudflare Workers binding and Void Framework**: Check for cancellation before invoking the binding or SDK.
 
 #### `retry` <Badge text="Optional" variant="note" size="small" />

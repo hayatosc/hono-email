@@ -2,8 +2,9 @@
 //
 // Reading the stream closes it. releaseLock() then lets the next adapter observe
 // an empty body. SEAL_CONSUMED is the repaired policy: a non-abort failure after
-// that read is permanent, so fallback does not run. Abort stays non-permanent
-// because the caller signal already stops the chain.
+// that read is permanent, so fallback does not run. An abort interrupts a request that
+// may already have reached the provider, so it is permanent too; the caller's signal
+// also stops the chain.
 module stream_logic {
   const SEAL_CONSUMED: bool
 
@@ -42,7 +43,7 @@ module stream_logic {
     read' = read,
     outcome' = kind,
     permanent' =
-      if (kind == "permanent") true
+      if (kind == "permanent" or kind == "abort") true
       else if (kind == "transient" and read and SEAL_CONSUMED) true
       else false,
     fallbackSends' = fallbackSends,
@@ -81,8 +82,8 @@ module stream_logic {
   invariant unreadTransientIsNotPermanent =
     read or outcome != "transient" or not(permanent)
 
-  /// Abort does not become permanent and does not fall back.
-  invariant abortStaysOpen = outcome != "abort" or (not(permanent) and fallbackSends == 0)
+  /// An abort is permanent and does not fall back.
+  invariant abortIsNotResent = outcome != "abort" or (permanent and fallbackSends == 0)
 
   /// A confirmed send is not repeated.
   invariant okDoesNotFallBack = outcome != "ok" or fallbackSends == 0
@@ -124,7 +125,7 @@ module stream_fallback {
 
   run abortAfterReadTest = {
     init.then(readStream).then(finish("abort")).then(all {
-      assert(not(permanent)),
+      assert(permanent),
       assert(fallbackSends == 0),
       read' = read,
       outcome' = outcome,

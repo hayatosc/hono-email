@@ -11,7 +11,8 @@
 //                is permanent and neither retried nor eligible for fallback
 //   unconfirmed  2xx whose body does not prove the provider rejected the message
 //   explicit2xx  2xx whose body is the provider's error document; not retried, eligible for fallback
-//   abort        the caller aborted; not retried and not eligible for fallback
+//   abort        the caller aborted a request in flight; the provider may have received it,
+//                so it is permanent, not retried, and not eligible for fallback
 //
 // UNCONFIRMED_IS_TRANSIENT is the old classification: an unconfirmed 2xx was permanent=false,
 // so FallbackAdapter submitted the message to the next adapter.
@@ -47,6 +48,7 @@ module delivery_logic {
 
   pure def failureIsPermanent(kind: str): bool =
     kind == "client" or
+    kind == "abort" or
     (kind == "unconfirmed" and not(UNCONFIRMED_IS_TRANSIENT)) or
     (kind == "timeout" and not(TIMEOUT_IS_TRANSIENT))
 
@@ -222,7 +224,7 @@ module delivery {
 
   run abortDoesNotFallBackTest = {
     init.then(attempt("abort")).then(all {
-      assert(not(permanent)),
+      assert(permanent),
       assert(fallbackSends == 0),
       assert(attempts == 1),
       attempts' = attempts,
