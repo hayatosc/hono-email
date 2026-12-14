@@ -93,7 +93,8 @@ const stripComments = (value: string): { value: string; unterminated: boolean } 
 const findTailwindImportLocalName = (code: string, packageNames: string[]): string | undefined => {
   for (const packageName of packageNames) {
     const importPattern = new RegExp(
-      `import\\s*{([^}]*)}\\s*from\\s*['"]${escapeForRegExp(packageName)}['"]`,
+      // A default import may precede the braces: `import Email, { Tailwind } from ...`.
+      `import\\s*(?:[A-Za-z_$][\\w$]*\\s*,\\s*)?{([^}]*)}\\s*from\\s*['"]${escapeForRegExp(packageName)}['"]`,
       'g',
     )
     for (const match of code.matchAll(importPattern)) {
@@ -126,6 +127,17 @@ const findTailwindImportLocalName = (code: string, packageNames: string[]): stri
           return localName
         }
       }
+    }
+  }
+
+  for (const packageName of packageNames) {
+    // `import * as Email from ...` is used as `<Email.Tailwind>`.
+    const namespacePattern = new RegExp(
+      `import\\s*(?:[A-Za-z_$][\\w$]*\\s*,\\s*)?\\*\\s*as\\s+([A-Za-z_$][\\w$]*)\\s+from\\s*['"]${escapeForRegExp(packageName)}['"]`,
+    )
+    const namespace = namespacePattern.exec(code)?.[1]
+    if (namespace !== undefined) {
+      return `${namespace}.Tailwind`
     }
   }
 

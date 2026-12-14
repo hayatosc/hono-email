@@ -36,6 +36,28 @@ export const Email = () => (
     expect(transformed).toContain('<Tailwind artifact={__EmailTailwindArtifact}>')
   })
 
+  test.each([
+    [
+      "import Email, { Tailwind } from 'hono-email'",
+      '<Tailwind>',
+      '<Tailwind artifact={__EmailTailwindArtifact}>',
+    ],
+    [
+      "import * as Email from 'hono-email'",
+      '<Email.Tailwind>',
+      '<Email.Tailwind artifact={__EmailTailwindArtifact}>',
+    ],
+    [
+      "import Default, * as Email from 'hono-email'",
+      '<Email.Tailwind>',
+      '<Email.Tailwind artifact={__EmailTailwindArtifact}>',
+    ],
+  ])('recognizes %s', (importLine, tag, expected) => {
+    const source = `${importLine}\n\nexport const Mail = () => ${tag}Hi</Tailwind>\n`
+
+    expect(transformTailwindComponentSource(source, TEST_FILE_ID)).toContain(expected)
+  })
+
   test('does not rewrite Tailwind components that already provide an artifact prop', () => {
     const source = `
 import { Tailwind } from 'hono-email'
