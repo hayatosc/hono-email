@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { mergeStyleAttributes } from './style'
+import { mergeStyleAttributes, parseStyleAttribute } from './style'
 
 describe('mergeStyleAttributes', () => {
   test('keeps explicit style declarations above additional declarations', () => {
@@ -16,5 +16,20 @@ describe('mergeStyleAttributes', () => {
     expect(mergeStyleAttributes('padding-top:8px', { padding: '32px' })).toBe(
       'padding:32px;padding-top:8px',
     )
+  })
+})
+
+describe('parseStyleAttribute', () => {
+  test('keeps semicolons inside url(), quotes and escapes', () => {
+    expect(
+      parseStyleAttribute(
+        `background-image:url('data:image/png;base64,AAAA');font-family:"a;b";content:"\\";";color:red`,
+      ),
+    ).toEqual({
+      'background-image': "url('data:image/png;base64,AAAA')",
+      'font-family': '"a;b"',
+      content: '"\\";"',
+      color: 'red',
+    })
   })
 })

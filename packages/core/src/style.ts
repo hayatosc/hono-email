@@ -54,13 +54,40 @@ export const normalizeStyleObject = (
   return normalized
 }
 
+// Values such as url('data:image/png;base64,…') or "a;b" contain semicolons, so only a
+// semicolon outside quotes, parentheses and escapes ends a declaration.
+const splitDeclarations = (style: string): string[] => {
+  const declarations: string[] = []
+  let quote: string | undefined
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < style.length; index += 1) {
+    const char = style[index]
+    if (char === '\\') {
+      index += 1
+    } else if (quote !== undefined) {
+      if (char === quote) quote = undefined
+    } else if (char === '"' || char === "'") {
+      quote = char
+    } else if (char === '(') {
+      depth += 1
+    } else if (char === ')') {
+      depth = Math.max(0, depth - 1)
+    } else if (char === ';' && depth === 0) {
+      declarations.push(style.slice(start, index))
+      start = index + 1
+    }
+  }
+  declarations.push(style.slice(start))
+  return declarations
+}
+
 export const parseStyleAttribute = (style?: string): Record<string, string> => {
   if (!style) {
     return {}
   }
 
-  return style
-    .split(';')
+  return splitDeclarations(style)
     .map((declaration) => declaration.trim())
     .filter(Boolean)
     .reduce<Record<string, string>>((accumulator, declaration) => {
