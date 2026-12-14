@@ -82,7 +82,12 @@ const wrapBase64 = (value: string): string => {
 const encodeBase64Text = (value: string): string =>
   wrapBase64(bytesToBase64(new TextEncoder().encode(normalizeLineEndings(value))))
 
-const requiresEncodedWord = (value: string): boolean => /[^\x20-\x7e]/.test(value)
+// RFC 2047 encoded-word (charset ? encoding ? text). An ASCII value containing one would be
+// decoded by the recipient's client, so it must be encoded too to arrive unchanged.
+const ENCODED_WORD_SHAPE = /=\?[^?\s]+\?[BbQq]\?[^?\s]*\?=/
+
+const requiresEncodedWord = (value: string): boolean =>
+  /[^\x20-\x7e]/.test(value) || ENCODED_WORD_SHAPE.test(value)
 
 const encodeHeaderValue = (value: string, fieldName: string): string => {
   const safeValue = ensureSafeHeaderValue(value, fieldName)

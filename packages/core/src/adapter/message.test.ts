@@ -71,6 +71,18 @@ describe('buildRawEmailMessage header folding', () => {
     expect(spacedLine).toBe(`Subject: ${spaced}`)
   })
 
+  test('encodes an ASCII subject that contains an encoded-word so it is not decoded', () => {
+    const subject = 'Literal =?UTF-8?B?SGk=?= here'
+    const { raw } = buildRawEmailMessage(createMessage({ subject }))
+    const [line] = findHeaderLines(raw, 'Subject')
+
+    expect(line).not.toContain(subject)
+    const decoded = [...(line ?? '').matchAll(/=\?UTF-8\?B\?([^?]*)\?=/g)]
+      .map((match) => atob(match[1] ?? ''))
+      .join('')
+    expect(decoded).toBe(subject)
+  })
+
   test('declares the root type of multipart/related as RFC 2387 requires', () => {
     const inline = {
       filename: 'logo.png',
