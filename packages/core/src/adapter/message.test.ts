@@ -284,6 +284,22 @@ describe('idempotencyKey and deterministic Message-ID', () => {
     expect(findHeaderLines(raw2, 'Message-ID')).toEqual([`Message-ID: ${id2}`])
   })
 
+  test('adds missing angle brackets to an explicit messageId', () => {
+    const { messageId, raw } = buildRawEmailMessage(createMessage({ messageId: 'abc@example.com' }))
+
+    expect(messageId).toBe('<abc@example.com>')
+    expect(findHeaderLines(raw, 'Message-ID')).toEqual(['Message-ID: <abc@example.com>'])
+  })
+
+  test.each(['', 'no-at-sign', '<a@b', 'a b@example.com', '<a@b>@c', 'a@b@c'])(
+    'rejects messageId %p, which is not an RFC 5322 msg-id',
+    (messageId) => {
+      expect(() => buildRawEmailMessage(createMessage({ messageId }))).toThrow(
+        'messageId must have the form <id@domain>',
+      )
+    },
+  )
+
   test('explicit messageId takes precedence over idempotencyKey', () => {
     const explicitId = '<explicit-id-999@example.com>'
     const msg = {

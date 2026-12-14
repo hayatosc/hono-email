@@ -389,12 +389,23 @@ export const deriveDeterministicId = (idempotencyKey: string): string => {
  * @returns Angle-bracketed Message-ID string.
  * @throws If `messageId` or `idempotencyKey` contains line breaks.
  */
+const normalizeMessageId = (messageId: string): string => {
+  const trimmed = messageId.trim()
+  const bare = trimmed.startsWith('<') && trimmed.endsWith('>') ? trimmed.slice(1, -1) : trimmed
+  if (!/^[^\s<>@]+@[^\s<>@]+$/.test(bare)) {
+    throw new EmailValidationError(
+      `messageId must have the form <id@domain> (RFC 5322 msg-id): "${messageId}"`,
+    )
+  }
+  return `<${bare}>`
+}
+
 export const resolveMessageId = (message: EmailMessage): string => {
   if (message.idempotencyKey !== undefined) {
     ensureSafeHeaderValue(message.idempotencyKey, 'idempotencyKey')
   }
   if (message.messageId !== undefined) {
-    return ensureSafeHeaderValue(message.messageId, 'messageId')
+    return normalizeMessageId(ensureSafeHeaderValue(message.messageId, 'messageId'))
   }
   const domain = getMessageIdDomain(message.from)
   if (message.idempotencyKey !== undefined && message.idempotencyKey !== '') {

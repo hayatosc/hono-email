@@ -76,7 +76,7 @@ Custom email headers as a `Record<string, string>`.
 
 #### `messageId` <Badge text="Optional" variant="note" size="small" />
 
-Custom Message-ID header value.
+Custom Message-ID header value, in the RFC 5322 form `<id@domain>`. Where a raw MIME message is built (SMTP and the testing transports), a bare `id@domain` gets the angle brackets added and any other form throws `EmailValidationError`.
 
 #### `idempotencyKey` <Badge text="Optional" variant="note" size="small" />
 
