@@ -22,6 +22,15 @@ describe('inlineCssArtifact', () => {
     })
   })
 
+  test('handles class names that match Object.prototype members as plain classes', async () => {
+    const artifact = buildCssArtifact({ css: '.toString{color:red} .constructor{padding:4px}' })
+    expect(await inlineCssArtifact('<p class="toString constructor">x</p>', artifact)).toEqual({
+      html: '<p class="toString constructor" style="color:red;padding:4px">x</p>',
+      headCss: '',
+      droppedClasses: [],
+    })
+  })
+
   test('keeps used head rules in document order and renames pseudo-class tokens', async () => {
     const artifact = buildCssArtifact({
       css: `
