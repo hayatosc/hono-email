@@ -75,7 +75,7 @@ export type SendGridPayload = {
   ]
   from: SendGridMailAddress
   subject: string
-  content: [{ type: 'text/plain'; value: string }, { type: 'text/html'; value: string }]
+  content: { type: 'text/plain' | 'text/html'; value: string }[]
   attachments?: SendGridAttachment[]
   reply_to?: SendGridMailAddress
   reply_to_list?: SendGridMailAddress[]
@@ -138,6 +138,8 @@ const asMailAddress = (address: EmailAddress): SendGridMailAddress => {
   }
 }
 
+const addressKey = (address: SendGridMailAddress): string => address.email.toLowerCase()
+
 const asMailAddressList = (
   addresses: EmailAddress | EmailAddress[] | undefined,
 ): SendGridMailAddress[] => toAddressList(addresses).map(asMailAddress)
@@ -148,13 +150,25 @@ const buildPayload = async (
 ): Promise<SendGridPayload> => {
   validateEmailHeaders(message.headers)
 
-  const to = asMailAddressList(message.to)
+  const to = asMailAddressList(message.to).filter(
+    (address, index, list) =>
+      list.findIndex((other) => addressKey(other) === addressKey(address)) === index,
+  )
   if (to.length === 0) {
     throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
-  const cc = asMailAddressList(message.cc)
-  const bcc = asMailAddressList(message.bcc)
+  // SendGrid rejects a personalization that lists the same address twice across to, cc
+  // and bcc (compared case-insensitively), so later duplicates are dropped.
+  const seen = new Set(to.map(addressKey))
+  const unseen = (address: SendGridMailAddress): boolean => {
+    const key = addressKey(address)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }
+  const cc = asMailAddressList(message.cc).filter(unseen)
+  const bcc = asMailAddressList(message.bcc).filter(unseen)
   const replyTo = asMailAddressList(message.replyTo)
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   const sendGridAttachments = attachments.map((attachment): SendGridAttachment => {
@@ -182,8 +196,9 @@ const buildPayload = async (
     ],
     from: asMailAddress(message.from),
     subject: message.subject,
+    // SendGrid requires every content value to be non-empty.
     content: [
-      { type: 'text/plain', value: message.text },
+      ...(message.text !== '' ? [{ type: 'text/plain' as const, value: message.text }] : []),
       { type: 'text/html', value: message.html },
     ],
     ...(sendGridAttachments.length > 0 ? { attachments: sendGridAttachments } : {}),
