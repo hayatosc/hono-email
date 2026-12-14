@@ -73,6 +73,32 @@ Paragraph with \`code\`
     expect(html).not.toContain("alert('xss')")
   })
 
+  test.each(['inline', 'tailwind'] as const)(
+    'renders fenced code, footnotes and task lists inside <Tailwind> in %s mode',
+    async (mode) => {
+      const artifact = buildTailwindArtifactFromCss({ css: '.note{color:red}' })
+      const { html } = await render(
+        <Html>
+          <Head />
+          <Body>
+            <Tailwind artifact={artifact}>
+              <Markdown markdownStyleMode={mode} markdownCustomClassNames={{ li: 'note' }}>
+                {'```js\nconst a = 1\n```\n\nText[^1]\n\n- [x] done\n\n[^1]: Note'}
+              </Markdown>
+            </Tailwind>
+          </Body>
+        </Html>,
+        { onWarning: 'silent' },
+      )
+
+      expect(html).not.toMatch(
+        /language-|contains-task-list|task-list-item|data-footnote-backref"|sr-only/,
+      )
+      expect(html).toContain('class="note"')
+      expect(html).toContain('☑ done')
+    },
+  )
+
   test('allows opting out of sanitization', async () => {
     const { html } = await render(
       <Html>

@@ -264,6 +264,29 @@ const SAFE_MARKDOWN_TAGS = [
 ] as const
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)]
+// remark-gfm and remark-rehype mark fenced code, task lists and footnotes with classes
+// that have no CSS in email. Inside <Tailwind> they would fail as classes missing from
+// the artifact, so they are removed from the elements they are generated on.
+const isGeneratorClass = (tagName: string, token: string): boolean => {
+  switch (tagName.toLowerCase()) {
+    case 'code':
+      return token.startsWith('language-')
+    case 'a':
+      return token === 'data-footnote-backref'
+    case 'ul':
+    case 'ol':
+      return token === 'contains-task-list'
+    case 'li':
+      return token === 'task-list-item'
+    case 'section':
+      return token === 'footnotes'
+    case 'h2':
+      return token === 'sr-only'
+    default:
+      return false
+  }
+}
+
 const classNameTokens = (className?: string): string[] =>
   (className ?? '')
     .split(/\s+/)
@@ -451,6 +474,17 @@ export const renderMarkdownHtml = async (
   let divDepth = 0
 
   return new HTMLRewriter()
+    .on('*', {
+      element(el) {
+        const className = el.getAttribute('class')
+        if (className === null) return
+        const kept = className
+          .split(/\s+/)
+          .filter((token) => token !== '' && !isGeneratorClass(el.tagName, token))
+        if (kept.length === 0) el.removeAttribute('class')
+        else el.setAttribute('class', kept.join(' '))
+      },
+    })
     .on('div', {
       element(el) {
         divDepth++
