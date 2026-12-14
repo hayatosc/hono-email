@@ -133,10 +133,12 @@ export const SesAdapter = (defaults: SesAdapterOptions): SesEmailAdapter =>
           signal === undefined ? undefined : { abortSignal: signal },
         )
         if (!result.MessageId) {
+          // The SDK only resolves on a 2xx, so SES may have accepted the message. Like an
+          // unconfirmed HTTP provider response, this must not trigger a fallback resend.
           return failedReceipt(['SES returned no message ID.'], {
             rejected: recipients,
             category: 'provider',
-            permanent: false,
+            permanent: true,
           })
         }
 

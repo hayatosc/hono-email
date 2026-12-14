@@ -111,6 +111,18 @@ describe('SesAdapter error classification', () => {
     })
   })
 
+  test('treats a 2xx without a MessageId as permanent so fallback does not resend', async () => {
+    const client: SesClient = { send: async () => ({ $metadata: { httpStatusCode: 200 } }) }
+    const receipt = await SesAdapter({ client }).send(createMessage())
+
+    expect(receipt).toMatchObject({
+      successful: false,
+      category: 'provider',
+      permanent: true,
+      errorMessages: ['SES returned no message ID.'],
+    })
+  })
+
   test('classifies AbortError as transient timeout failure', async () => {
     const error = new DOMException('The operation was aborted', 'AbortError')
     const client: SesClient = {
