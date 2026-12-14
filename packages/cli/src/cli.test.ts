@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { parseArgs, runCommand, type CommandContext } from 'citty'
 
 import { throwingRejection } from '../../../test-utils/promise'
-import { check, type CliArgs, exportCommand, main, preview } from './cli'
+import { check, type CliArgs, exportCommand, type ExportCliArgs, main, preview } from './cli'
 
 type MockCommandContext = CommandContext<CliArgs>
 
@@ -134,6 +134,19 @@ describe('cli preview command', () => {
     for (const selection of ['on', 'off', 'auto'] as const) {
       expect(parseArgs<CliArgs>(['--tailwind', selection], args).tailwind).toBe(selection)
     }
+  })
+
+  test('parses the documented kebab-case flags', async () => {
+    const previewArgs = await preview.args
+    const exportArgs = await exportCommand.args
+    if (!previewArgs || typeof previewArgs === 'function') throw new Error('Missing CLI args')
+    if (!exportArgs || typeof exportArgs === 'function') throw new Error('Missing CLI args')
+
+    expect(parseArgs<CliArgs>(['--static-dir', 'public'], previewArgs).staticDir).toBe('public')
+    expect(parseArgs<CliArgs>(['--static-dir', 'false'], previewArgs).staticDir).toBe('false')
+    const exported = parseArgs<ExportCliArgs>(['--plain-text', '--no-strict'], exportArgs)
+    expect(exported.plainText).toBe(true)
+    expect(exported.strict).toBe(false)
   })
 
   test('rejects invalid Tailwind selection', async () => {
