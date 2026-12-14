@@ -80,10 +80,14 @@ Custom Message-ID header value.
 
 #### `idempotencyKey` <Badge text="Optional" variant="note" size="small" />
 
-Idempotency key used to prevent duplicate deliveries on retries.
+Idempotency key for a send. What it does depends on the adapter:
 
-- For SMTP / raw MIME sends, derives a deterministic RFC 5322 `Message-ID` when `messageId` is omitted.
-- For HTTP provider adapters (such as Resend), deduplication is handled via provider-specific mechanisms (e.g. the `Idempotency-Key` HTTP header) rather than `Message-ID`.
+| Adapter                                      | Effect                                                                                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resend                                       | Sent as the `Idempotency-Key` header. Resend drops a repeated send with the same key for 24 hours.                                          |
+| Void                                         | Forwarded to Void.                                                                                                                          |
+| SMTP and raw MIME (`renderEmailMessage`)     | Derives a deterministic `Message-ID` when `messageId` is omitted. The server does not deduplicate on it; recipients' clients may.           |
+| SES, SendGrid, Postmark, Mailgun, Cloudflare | Ignored. These APIs have no idempotency parameter, and SES replaces any `Message-ID`. Deduplicate before sending, for example in an outbox. |
 
 #### `date` <Badge text="Optional" variant="note" size="small" />
 

@@ -196,10 +196,12 @@ export type EmailMessage = {
   headers?: EmailHeaders
   messageId?: string
   /**
-   * Idempotency key used to prevent duplicate deliveries on retries.
-   * - In SMTP / raw MIME sends, derives a deterministic RFC 5322 `Message-ID` when `messageId` is omitted.
-   * - In HTTP provider adapters (such as `ResendAdapter`), deduplication is handled via provider-specific
-   *   mechanisms (e.g. the `Idempotency-Key` HTTP header) rather than `Message-ID`.
+   * Idempotency key for a send.
+   * - `ResendAdapter` sends it as the `Idempotency-Key` header; Void receives it as is.
+   * - SMTP / raw MIME sends derive a deterministic RFC 5322 `Message-ID` from it when
+   *   `messageId` is omitted.
+   * - SES, SendGrid, Postmark, Mailgun and Cloudflare ignore it: their APIs have no
+   *   idempotency parameter.
    */
   idempotencyKey?: string
   date?: Date

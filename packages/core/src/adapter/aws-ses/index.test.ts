@@ -206,4 +206,23 @@ describe('SesAdapter error classification', () => {
     expect(receipt.successful).toBe(true)
     expect(capturedOptions).toEqual({ abortSignal: controller.signal })
   })
+
+  test('sends without the idempotencyKey, which SendEmail cannot carry', async () => {
+    let input: unknown
+    const client: SesClient = {
+      send: async (command) => {
+        input = command.input
+        return { $metadata: {}, MessageId: 'msg-1' }
+      },
+    }
+    const receipt = await SesAdapter({ client }).send({
+      ...createMessage(),
+      idempotencyKey: 'order-42',
+    })
+
+    expect(receipt.successful).toBe(true)
+    // SES rejects a Message-ID in Simple headers and overwrites it otherwise.
+    expect(JSON.stringify(input)).not.toContain('order-42')
+    expect(JSON.stringify(input)).not.toMatch(/message-id/i)
+  })
 })

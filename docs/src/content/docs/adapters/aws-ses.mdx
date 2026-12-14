@@ -78,6 +78,10 @@ For the full list of configuration options, see the [AWS SES Options API Referen
 
 Like all provider adapters, AWS SES supports `to`, `cc`, `bcc`, `replyTo`, custom `headers`, and `attachments`. Inline attachments use `cid` when the provider supports content IDs.
 
+## Idempotency
+
+SES's `SendEmail` API has no idempotency parameter, and SES sets its own `Message-ID`, so the adapter ignores `idempotencyKey`. A message sent twice is delivered twice. Record each send before calling SES (for example in a transactional outbox, or with an SQS FIFO queue's deduplication), and match SES events back to it with the returned `messageId` or an `EmailTags` value.
+
 ## Options
 
 import { Badge } from '@astrojs/starlight/components'
