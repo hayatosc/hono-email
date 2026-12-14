@@ -20,6 +20,8 @@ const PLUGIN_NAME = 'hono-email-tailwind'
 const DEFAULT_PACKAGE_NAMES = ['hono-email'] as const
 const ARTIFACT_IMPORT_PREFIX = 'virtual-hono-email-tw-artifact/'
 const RESOLVED_ARTIFACT_PREFIX = '\0virtual-hono-email-tw-artifact/'
+const NON_SOURCE_EXTENSION =
+  /\.(?:log|lock|map|tmp|swp|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|pdf|zip|gz)$/i
 const SOURCE_MODULE_FILTER: RegExp = /\.[cm]?[jt]sx?(?:[?#]|$)/
 
 type ResolvedPluginOptions = {
@@ -336,7 +338,25 @@ export const unpluginFactory: UnpluginFactory<EmailTailwindPluginOptions | undef
   const compiled = new Map<string, Promise<CompiledArtifactModule>>()
   const buildDependencies = new Set<string>()
   const artifactIds = new Set<string>()
+  const scannedFiles = new Set<string>()
+  const scannedDirectories = new Set<string>()
+  let pendingCompiles = 0
+  // Tailwind scans the files it lists, so only those, the config inputs, or a new file in
+  // a scanned directory can change an artifact. Anything else (logs, build output) must
+  // not trigger a full recompile and preview reload.
+  const affectsArtifacts = (file: string): boolean => {
+    if (pendingCompiles > 0) return true
+    const normalized = path.resolve(file)
+    if (scannedFiles.has(normalized) || buildDependencies.has(normalized)) return true
+    if (NON_SOURCE_EXTENSION.test(normalized)) return false
+    for (const directory of scannedDirectories) {
+      if (normalized.startsWith(`${directory}${path.sep}`)) return true
+    }
+    return false
+  }
   const invalidate = (): void => {
+    scannedFiles.clear()
+    scannedDirectories.clear()
     clearRequireCache([...buildDependencies])
     buildDependencies.clear()
     compiled.clear()
@@ -346,7 +366,18 @@ export const unpluginFactory: UnpluginFactory<EmailTailwindPluginOptions | undef
     artifactIds.add(id)
     let pending = compiled.get(sourceFilePath)
     if (!pending) {
+      pendingCompiles += 1
       pending = compileArtifactModule(sourceFilePath, options ?? {}, root, buildDependencies)
+        .then((artifact) => {
+          for (const file of artifact.files) scannedFiles.add(path.resolve(file))
+          for (const directory of artifact.directories) {
+            scannedDirectories.add(path.resolve(directory))
+          }
+          return artifact
+        })
+        .finally(() => {
+          pendingCompiles -= 1
+        })
       compiled.set(sourceFilePath, pending)
     }
     try {
@@ -362,7 +393,9 @@ export const unpluginFactory: UnpluginFactory<EmailTailwindPluginOptions | undef
     enforce: 'pre',
     // New compilers also remove candidates deleted since the previous build.
     buildStart: invalidate,
-    watchChange: invalidate,
+    watchChange(id) {
+      if (affectsArtifacts(id)) invalidate()
+    },
     esbuild: {
       config(options) {
         root = options.absWorkingDir ?? process.cwd()
@@ -399,6 +432,7 @@ export const unpluginFactory: UnpluginFactory<EmailTailwindPluginOptions | undef
         root = config.root
       },
       hotUpdate(context) {
+        if (!affectsArtifacts(context.file)) return undefined
         invalidate()
         const modules = new Set(context.modules)
         for (const id of artifactIds) {
@@ -411,6 +445,7 @@ export const unpluginFactory: UnpluginFactory<EmailTailwindPluginOptions | undef
         return [...modules]
       },
       handleHotUpdate(context) {
+        if (!affectsArtifacts(context.file)) return undefined
         invalidate()
         const modules = new Set(context.modules)
         for (const id of artifactIds) {
