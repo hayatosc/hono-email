@@ -305,6 +305,8 @@ const MARKDOWN_SANITIZE_SCHEMA = {
   protocols: {
     ...defaultSchema.protocols,
     href: unique([...(defaultSchema.protocols?.href ?? []), 'tel']),
+    // cid: references inline attachments, the library's recommended way to embed images.
+    src: unique([...(defaultSchema.protocols?.src ?? []), 'cid']),
   },
 }
 
@@ -318,7 +320,8 @@ const normalizeSanitizedMarkdownHtml = async (html: string): Promise<string> =>
     .on('a', {
       element(el) {
         const href = el.getAttribute('href')
-        if (!href) {
+        // The sanitizer keeps whitespace-only hrefs, which strict validation rejects as missing.
+        if (!href?.trim()) {
           el.removeAndKeepContent()
           return
         }

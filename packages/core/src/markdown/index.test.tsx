@@ -135,6 +135,20 @@ Paragraph with \`code\`
     expect(html).not.toContain('background-color:#f1f5f9')
   })
 
+  test('keeps cid: images and unwraps whitespace-only links in strict mode', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <Markdown>{'![Logo](cid:logo)\n\n<a href=" ">plain</a> <a href="&#9;">tab</a>'}</Markdown>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).toContain('src="cid:logo"')
+    expect(html).not.toContain('href=')
+    expect(html).toContain('plain')
+  })
+
   test('keeps footnote links pointing at their sanitized targets', async () => {
     const { html } = await render(
       <Html>
