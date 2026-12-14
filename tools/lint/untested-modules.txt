@@ -5,4 +5,3 @@ packages/cli/src/client/components/PreviewPanel.tsx
 packages/cli/src/client/components/PropsForm.tsx
 packages/cli/src/client/components/TemplateList.tsx
 packages/cli/src/index.ts
-packages/core/src/tailwind/css.ts
