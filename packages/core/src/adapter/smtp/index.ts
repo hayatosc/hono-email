@@ -369,7 +369,11 @@ export class SmtpTransport implements EmailAdapter {
       }
 
       slot.sentMessages += 1
-      await this.#releaseOrRetireSlot(slot)
+      // The server already accepted the message, so closing a retired connection must not
+      // turn the receipt into a failure that FallbackAdapter would resend.
+      await this.#releaseOrRetireSlot(slot).catch((error: unknown) => {
+        console.debug('SMTP release after delivery failed:', error)
+      })
 
       if (result.reset === true || result.accepted.length === 0) {
         return {

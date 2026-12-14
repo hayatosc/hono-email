@@ -554,6 +554,51 @@ describe('sendEmail over SMTP', () => {
     expect(mock.connectCount()).toBe(2)
   })
 
+  test('keeps a delivered receipt when retiring the connection afterwards fails', async () => {
+    const mock = createMockConnector(async (server) => {
+      await server.writeResponse('220 smtp.example.com ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 smtp.example.com\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 Accepted\r\n')
+      await server.readLine()
+      await server.writeResponse('354 Continue\r\n')
+      await server.readData()
+      await server.writeResponse('250 queued\r\n')
+      await server.readLine()
+      await server.writeResponse('221 Bye\r\n')
+    })
+    const connect = mock.connector.connect.bind(mock.connector)
+    const connector: SmtpConnector = {
+      ...mock.connector,
+      connect: async (...args) => {
+        const socket = await connect(...args)
+        return {
+          ...socket,
+          close: async () => {
+            await socket.close?.()
+            throw new Error('ECONNRESET while closing')
+          },
+        }
+      },
+    }
+    const smtp = new SmtpTransport({
+      connector,
+      hostname: 'smtp.example.com',
+      pool: { maxMessages: 1 },
+      port: 465,
+      secure: true,
+    })
+
+    const receipt = await smtp.send(createEmailMessage('Only', 'first@example.com'))
+    await smtp.close()
+    await mock.wait()
+
+    expect(receipt.successful).toBe(true)
+  })
+
   test('uses multiple SMTP sessions up to pool maxConnections', async () => {
     const firstDataRead = createDeferred<void>()
     const releaseFirstResponse = createDeferred<void>()
