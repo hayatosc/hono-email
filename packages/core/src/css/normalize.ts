@@ -9,7 +9,26 @@ const OKLCH_PATTERN =
   /^oklch\(\s*(-?(?:\d*\.)?\d+)%\s+(-?(?:\d*\.)?\d+)\s+(-?(?:\d*\.)?\d+)(?:\s*\/\s*([^)]+))?\s*\)$/i
 const VAR_FUNCTION_PATTERN = /var\(\s*(--[a-zA-Z0-9-_]+)\s*(?:,\s*([^)]+))?\)/g
 
+const LOGICAL_BORDER_LONGHANDS: Record<string, string[]> = Object.fromEntries(
+  (
+    [
+      ['block', ['top', 'bottom']],
+      ['block-start', ['top']],
+      ['block-end', ['bottom']],
+      ['inline', ['left', 'right']],
+      ['inline-start', ['left']],
+      ['inline-end', ['right']],
+    ] as const
+  ).flatMap(([logical, sides]) =>
+    (['width', 'style', 'color'] as const).map((part) => [
+      `border-${logical}-${part}`,
+      sides.map((side) => `border-${side}-${part}`),
+    ]),
+  ),
+)
+
 const LOGICAL_PROPERTY_EXPANSIONS: Record<string, string[]> = {
+  ...LOGICAL_BORDER_LONGHANDS,
   'border-block': ['border-top', 'border-bottom'],
   'border-block-end': ['border-bottom'],
   'border-block-start': ['border-top'],
@@ -28,6 +47,24 @@ const LOGICAL_PROPERTY_EXPANSIONS: Record<string, string[]> = {
   'padding-inline': ['padding-left', 'padding-right'],
   'padding-inline-end': ['padding-right'],
   'padding-inline-start': ['padding-left'],
+}
+
+const splitTopLevelWhitespace = (value: string): string[] => {
+  const parts: string[] = []
+  let depth = 0
+  let current = ''
+  for (const character of value) {
+    if (character === '(') depth += 1
+    if (character === ')') depth = Math.max(0, depth - 1)
+    if (depth === 0 && /\s/.test(character)) {
+      if (current !== '') parts.push(current)
+      current = ''
+    } else {
+      current += character
+    }
+  }
+  if (current !== '') parts.push(current)
+  return parts
 }
 
 const PROPERTY_ALIASES: Record<string, string[]> = {
@@ -242,9 +279,16 @@ export const normalizeDeclarations = (
 
     const expandedProperties = LOGICAL_PROPERTY_EXPANSIONS[normalizedProperty]
     if (expandedProperties) {
-      for (const expandedProperty of expandedProperties) {
-        normalized[expandedProperty] = normalizedValue
-      }
+      // `margin-inline: 4px 8px` sets start and end separately; border shorthands such as
+      // `border-inline: 1px solid red` are one value for both sides.
+      const parts = splitTopLevelWhitespace(normalizedValue)
+      const perSide =
+        expandedProperties.length === 2 &&
+        parts.length === 2 &&
+        !/^border-(?:block|inline)$/.test(normalizedProperty)
+      expandedProperties.forEach((expandedProperty, index) => {
+        normalized[expandedProperty] = perSide ? (parts[index] ?? normalizedValue) : normalizedValue
+      })
       continue
     }
 

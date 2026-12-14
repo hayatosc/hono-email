@@ -98,6 +98,38 @@ describe('normalizeDeclarations', () => {
     expect(result['border-block']).toBeUndefined()
   })
 
+  test('expands logical border longhands emitted by Tailwind v4', () => {
+    expect(
+      normalizeDeclarations(
+        {
+          'border-inline-width': '1px',
+          'border-inline-style': 'solid',
+          'border-block-start-color': '#111111',
+        },
+        {},
+      ),
+    ).toEqual({
+      'border-left-width': '1px',
+      'border-right-width': '1px',
+      'border-left-style': 'solid',
+      'border-right-style': 'solid',
+      'border-top-color': '#111111',
+      // Existing rule: any border width implies a style for clients without a default.
+      'border-style': 'solid',
+    })
+  })
+
+  test('splits a two-value logical axis shorthand into start and end', () => {
+    expect(normalizeDeclarations({ 'padding-block': '4px 8px' }, {})).toEqual({
+      'padding-top': '4px',
+      'padding-bottom': '8px',
+    })
+    expect(normalizeDeclarations({ 'border-inline': '1px solid red' }, {})).toEqual({
+      'border-left': '1px solid red',
+      'border-right': '1px solid red',
+    })
+  })
+
   test('expands margin-inline to margin-left and margin-right', () => {
     const result = normalizeDeclarations({ 'margin-inline': '10px' }, {})
     expect(result['margin-left']).toBe('10px')
