@@ -1,7 +1,7 @@
 # @hono-email/tailwind-plugin
 
 [![npm version](https://img.shields.io/npm/v/@hono-email/tailwind-plugin)](https://www.npmjs.com/package/@hono-email/tailwind-plugin)
-[![License](https://img.shields.io/npm/l/@hono-email/tailwind-plugin)](LICENSE)
+[![License](https://img.shields.io/npm/l/@hono-email/tailwind-plugin)](https://github.com/hayatosc/hono-email/blob/main/LICENSE)
 
 `@hono-email/tailwind-plugin` compiles Tailwind CSS and injects serialized artifacts into `<Tailwind>` components at build time. It supports Vite, Rollup, Rolldown, Webpack, Rspack, Esbuild, Farm, and Bun. Email builds need no host Tailwind plugin, CSS loader, or CSS `?inline` support. The generated artifact uses the same format as `buildTailwindArtifactFromCss()`.
 

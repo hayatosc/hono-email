@@ -1,7 +1,7 @@
 # hono-email
 
 [![npm version](https://img.shields.io/npm/v/hono-email)](https://www.npmjs.com/package/hono-email)
-[![License](https://img.shields.io/npm/l/hono-email)](LICENSE)
+[![License](https://img.shields.io/npm/l/hono-email)](https://github.com/hayatosc/hono-email/blob/main/LICENSE)
 
 `hono-email` is a lightweight, type-safe email template engine for Hono, powered by Hono JSX. It focuses on rendering, normalization, validation, and email-oriented primitives.
 
