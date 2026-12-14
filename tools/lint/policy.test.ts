@@ -477,7 +477,8 @@ test('docs-and-tests check accepts a shared colocated test that imports the modu
       'packages/core/src/vite.ts': 'export default 1\n',
       'packages/core/src/entries.test.ts': "await import('./vite')\n",
       'packages/core/src/webpack.ts': 'export default 1\n',
-      'packages/core/src/types-only.test.ts': "import type { X } from './webpack'\n",
+      'packages/core/src/types-only.test.ts':
+        "import type { X } from './webpack'\nimport type {\n  Y,\n} from './webpack'\n",
     })
     expect(result.exitCode).toBe(1)
     const stderr = result.stderr.toString()

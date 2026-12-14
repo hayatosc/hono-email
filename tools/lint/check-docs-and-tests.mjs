@@ -83,45 +83,60 @@ const allowlist = new Set(
     : [],
 )
 const testFile = /\.test\.tsx?$/
+/**
+ * Module specifiers a file imports for values. Statements are matched whole, so a
+ * multi-line `import type { … } from` does not count through its last line.
+ * @param {string} source
+ */
+const valueImports = (source) => {
+  const specifiers = []
+  for (const match of source.matchAll(
+    /^\s*import\s+(type\s+)?[^'";]*?\bfrom\s*(['"])([^'"]+)\2/gm,
+  )) {
+    if (match[1] === undefined && match[3] !== undefined) specifiers.push(match[3])
+  }
+  for (const match of source.matchAll(/^\s*import\s*(['"])([^'"]+)\1/gm)) {
+    if (match[2] !== undefined) specifiers.push(match[2])
+  }
+  for (const match of source.matchAll(/\bimport\s*\(\s*(['"])([^'"]+)\1/g)) {
+    if (match[2] !== undefined) specifiers.push(match[2])
+  }
+  return specifiers
+}
 /** @param {string} path */
 const hasColocatedTest = (path) => {
   const stem = basename(path).replace(/\.tsx?$/, '')
   // A shared test such as bundler-entries.test.ts counts when it imports the module's values.
-  const importsModule = new RegExp(
-    `['"]\\./${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\.js)?['"]`,
-  )
+  const moduleSpecifiers = new Set([`./${stem}`, `./${stem}.js`])
+  const escapedSpecifier = `\\./${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\.js)?`
   // A test of a pure barrel (index.ts with `export * from './stem'`) covers what it re-exports.
   const barrel = ['index.ts', 'index.tsx']
     .map((name) => join(dirname(path), name))
     .find((candidate) => fileSet.has(candidate) && existsSync(candidate))
   const reExported =
     barrel !== undefined &&
-    new RegExp(`^export \\* from ${importsModule.source};?$`, 'm').test(
+    new RegExp(`^export \\* from ['"]${escapedSpecifier}['"];?$`, 'm').test(
       readFileSync(barrel, 'utf8'),
     )
-  const importsBarrel = /['"]\.(?:\/index)?(?:\.js)?['"]/
+  const barrelSpecifiers = new Set(['.', './index', './index.js'])
   return files.some(
     (file) =>
       dirname(file) === dirname(path) &&
       testFile.test(file) &&
       (basename(file).startsWith(`${stem}.`) ||
         (existsSync(file) &&
-          readFileSync(file, 'utf8')
-            .split('\n')
-            .some(
-              (line) =>
-                !/^\s*import type\b/.test(line) &&
-                (importsModule.test(line) || (reExported && importsBarrel.test(line))),
-            ))),
+          valueImports(readFileSync(file, 'utf8')).some(
+            (specifier) =>
+              moduleSpecifiers.has(specifier) || (reExported && barrelSpecifiers.has(specifier)),
+          ))),
   )
 }
 // Platform connectors run only in their own runtime, so runtime-tests/ imports count too.
 const runtimeTested = new Set()
 for (const file of files.filter((path) => /^runtime-tests\/.+\.test\.tsx?$/.test(path))) {
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    const match = /^\s*import\s+(?!type\b)[^'"]*['"](\.{1,2}\/[^'"]+)['"]/.exec(line)
-    if (match?.[1] === undefined) continue
-    const target = join(dirname(file), match[1])
+  for (const specifier of valueImports(readFileSync(file, 'utf8'))) {
+    if (!/^\.{1,2}\//.test(specifier)) continue
+    const target = join(dirname(file), specifier)
     runtimeTested.add(/\.tsx?$/.test(target) ? target : `${target}.ts`)
   }
 }
