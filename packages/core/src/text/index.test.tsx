@@ -123,6 +123,20 @@ describe('plain text formatting compatibility', () => {
   const html =
     '<h2>Account <em>summary</em></h2><p>Hello <a href="https://example.com"><strong>world</strong></a><br>Next</p><ul><li>One</li><li>Two<img alt="!"></li></ul><hr>'
 
+  test('separates table cells and rows', () => {
+    expect(
+      renderPlainText(
+        '<table><tr><th>Name</th><th>Value</th></tr><tr><td>Plan</td><td>Pro</td></tr></table>',
+      ),
+    ).toBe('Name Value\nPlan Pro')
+  })
+
+  test('starts a block that follows a list on its own line', () => {
+    expect(renderPlainText('<ul><li>One</li><li>Two</li></ul><div>After</div>')).toBe(
+      '- One\n- Two\nAfter',
+    )
+  })
+
   test('preserves default headings, lists, links, images, and separators', () => {
     expect(renderPlainText(html)).toBe(
       'ACCOUNT SUMMARY\n\nHello world (https://example.com)\nNext\n\n- One\n- Two!\n---',

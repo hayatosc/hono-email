@@ -183,8 +183,11 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
         text = text.slice(0, start) + formatLink(label, href, resolvedOptions.linkFormat)
       } else if (tag === 'p') {
         text += '\n\n'
-      } else if (tag === 'div') {
+      } else if (tag === 'div' || tag === 'tr') {
         text += '\n'
+      } else if (tag === 'td' || tag === 'th') {
+        // Adjacent cells are separate words; a trailing space is trimmed at line ends.
+        text += ' '
       } else if (heading) {
         text += `${markers.end}\n\n`
       }
@@ -216,7 +219,10 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
     }
     if (skipped) continue
 
-    if (tag === 'hr') {
+    if (tag === 'div' && text !== '' && !text.endsWith('\n')) {
+      // A block starts on its own line, e.g. after the last item of a list.
+      text += '\n'
+    } else if (tag === 'hr') {
       text += `\n${resolvedOptions.hrSeparator}\n`
     } else if (tag === 'br') {
       text += '\n'
