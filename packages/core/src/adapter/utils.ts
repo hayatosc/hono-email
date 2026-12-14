@@ -54,11 +54,15 @@ export const base64ToBytes = (value: string, invalidDataErrorMessage: string): U
   let bitCount = 0
   const output: number[] = []
 
-  for (const character of sanitized) {
-    if (character === '=') {
-      break
-    }
+  const padding = sanitized.indexOf('=')
+  const data = padding < 0 ? sanitized : sanitized.slice(0, padding)
+  // Data after the padding (two encodings joined together) would be dropped silently,
+  // and one leftover character cannot encode a byte. Missing padding loses nothing.
+  if ((padding >= 0 && !/^=+$/.test(sanitized.slice(padding))) || data.length % 4 === 1) {
+    throw new EmailValidationError(invalidDataErrorMessage)
+  }
 
+  for (const character of data) {
     const index = BASE64_ALPHABET.indexOf(character)
     if (index < 0) {
       throw new EmailValidationError(invalidDataErrorMessage)

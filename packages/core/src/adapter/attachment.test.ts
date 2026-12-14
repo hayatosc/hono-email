@@ -81,6 +81,24 @@ describe('decodeStringContent via resolveEmailAttachments', () => {
     expect(new TextDecoder().decode(first(result).content)).toBe('Hello')
   })
 
+  test.each(['SGVs\nbG8=SGVsbG8=', 'SGVsbG8=x', 'SGVsb'])(
+    'base64 that would lose data throws (%p)',
+    async (content) => {
+      expect(
+        await throwingRejection(
+          resolveEmailAttachments([{ content, encoding: 'base64', filename: 'test.txt' }]),
+        ),
+      ).toThrow('invalid base64')
+    },
+  )
+
+  test('unpadded base64 decodes fully', async () => {
+    const result = await resolveEmailAttachments([
+      { content: 'SGVsbG8', encoding: 'base64', filename: 'test.txt' },
+    ])
+    expect(new TextDecoder().decode(first(result).content)).toBe('Hello')
+  })
+
   test('invalid base64 throws', async () => {
     expect(
       await throwingRejection(
