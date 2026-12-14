@@ -94,6 +94,15 @@ describe('hono/css integration', () => {
     expect(text).toBe('Async styled message')
   })
 
+  test('keeps declarations after an escaped quote in runtime-injected hono/css', async () => {
+    const styles = '.a{font-family:"Helvetica Neue",Arial;color:red}'
+    const html = await transformHonoCssOutput(
+      `<html><head><style id="hono-css"></style></head><body><script>document.querySelector('#hono-css').textContent+=${JSON.stringify(styles)}</script><p class="a">Hi</p></body></html>`,
+    )
+
+    expect(html).toContain('font-family:&quot;Helvetica Neue&quot;,Arial;color:red')
+  })
+
   test('throws a clear error when hono/css is used without <Head><Style /></Head>', async () => {
     expect(await throwingRejection(render(<StyledEmail includeStyle={false} />))).toThrow(
       'hono/css styles require <Head><Style /></Head> in hono-email.',

@@ -10,7 +10,7 @@ const HONO_CSS_RUNTIME_MARKER = new RegExp(
   'i',
 )
 const HONO_CSS_RUNTIME_CSS = new RegExp(
-  `document\\.querySelector\\((["'])#${HONO_CSS_STYLE_ID}\\1\\)\\.textContent\\+=(["'])([\\s\\S]*?)\\2`,
+  `document\\.querySelector\\((["'])#${HONO_CSS_STYLE_ID}\\1\\)\\.textContent\\+=(["'])((?:\\\\[\\s\\S]|(?!\\2)[^\\\\])*)\\2`,
   'i',
 )
 
@@ -33,7 +33,21 @@ const headBounds = (tokens: readonly HtmlToken[]): { headOpen: number; headClose
   return { headOpen, headClose }
 }
 
-const decodeHonoCssRuntimeString = (rawCss: string): string =>
+// hono emits JSON.stringify(css), so a double-quoted string is decoded as JSON to cover
+// \uXXXX, \b and \f as well.
+const decodeHonoCssRuntimeString = (rawCss: string, quote: string): string => {
+  if (quote === '"') {
+    try {
+      const decoded: unknown = JSON.parse(`"${rawCss}"`)
+      if (typeof decoded === 'string') return decoded
+    } catch {
+      // Not valid JSON; fall back to the simple escapes below.
+    }
+  }
+  return decodeSimpleEscapes(rawCss)
+}
+
+const decodeSimpleEscapes = (rawCss: string): string =>
   rawCss.replace(/\\(\\|n|r|t|"|')/g, (_match, char: string) => {
     switch (char) {
       case 'n':
@@ -97,7 +111,7 @@ const extractHonoCssFromHtml = (
         sawRuntimeMarker = true
         const matched = HONO_CSS_RUNTIME_CSS.exec(element.text)
         if (matched?.[3] !== undefined) {
-          runtimeChunks.push(decodeHonoCssRuntimeString(matched[3]))
+          runtimeChunks.push(decodeHonoCssRuntimeString(matched[3], matched[2] ?? '"'))
           index = element.closeIndex
           continue
         }
