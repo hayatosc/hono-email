@@ -3,6 +3,7 @@ import type { PropsWithChildren } from 'hono/jsx'
 import type { HtmlEscapedString } from 'hono/utils/html'
 
 import { renderFontStyleTag, type FontProps } from '../font'
+import { tokenizeHtml } from '../html-tokenizer'
 import {
   renderMarkdownHtml,
   type MarkdownCustomClassNames,
@@ -150,6 +151,37 @@ export const Markdown = async ({
     }),
   )
 
+const MSO_OPEN = '<!--[if mso]>'
+const MSO_CLOSE = '<![endif]-->'
+const NOT_MSO_OPEN = '<!--[if !mso]><!-->'
+const NOT_MSO_CLOSE = '<!--<![endif]-->'
+
+// A comment ends at the first `-->`, so a nested conditional (e.g. from LinkButton) would
+// close the outer one early. Inside a branch the condition is already decided: a nested
+// block with the same condition is unwrapped and one with the opposite condition dropped.
+const flattenNestedConditionals = (html: string, insideMso: boolean): string => {
+  let output = ''
+  let insideNotMso = false
+  for (const token of tokenizeHtml(html)) {
+    if (token.type === 'comment' && token.raw === NOT_MSO_OPEN) {
+      insideNotMso = true
+    } else if (token.type === 'comment' && token.raw === NOT_MSO_CLOSE) {
+      insideNotMso = false
+    } else if (insideMso && insideNotMso) {
+      continue
+    } else if (
+      token.type === 'comment' &&
+      token.raw.startsWith(MSO_OPEN) &&
+      token.raw.endsWith(MSO_CLOSE)
+    ) {
+      if (insideMso) output += token.raw.slice(MSO_OPEN.length, -MSO_CLOSE.length)
+    } else {
+      output += token.raw
+    }
+  }
+  return output
+}
+
 /**
  * Renders Outlook conditional comment branches.
  *
@@ -173,14 +205,16 @@ export const Conditional = async ({
   const renderedChildren = await renderFragmentToHtml(<>{children}</>)
 
   if (notMso) {
-    return raw(`<!--[if !mso]><!-->${renderedChildren}<!--<![endif]-->`)
+    return raw(
+      `<!--[if !mso]><!-->${flattenNestedConditionals(renderedChildren, false)}<!--<![endif]-->`,
+    )
   }
 
   if (mso === false) {
     return raw(renderedChildren)
   }
 
-  return raw(`<!--[if mso]>${renderedChildren}<![endif]-->`)
+  return raw(`<!--[if mso]>${flattenNestedConditionals(renderedChildren, true)}<![endif]-->`)
 }
 
 /**

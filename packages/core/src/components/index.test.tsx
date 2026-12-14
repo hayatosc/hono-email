@@ -433,6 +433,37 @@ describe('email components', () => {
     )
   })
 
+  test.each([
+    ['mso', { mso: true }, '<!--[if mso]>', '<![endif]-->'],
+    ['notMso', { notMso: true }, '<!--[if !mso]><!-->', '<!--<![endif]-->'],
+  ] as const)(
+    'keeps a %s branch in one comment when children emit their own conditionals',
+    async (_name, props, open, close) => {
+      const { html } = await render(
+        <Html>
+          <Body>
+            <Conditional {...props}>
+              <LinkButton href="https://example.com">Plain</LinkButton>
+              <LinkButton href="https://example.com" vml={{ width: 200, height: 40 }}>
+                VML
+              </LinkButton>
+              <Text>Branch only</Text>
+            </Conditional>
+          </Body>
+        </Html>,
+        { onWarning: 'silent' },
+      )
+      const body = html.slice(html.indexOf('<body>') + '<body>'.length, html.indexOf('</body>'))
+
+      expect(body.startsWith(open)).toBe(true)
+      expect(body.endsWith(close)).toBe(true)
+      const inner = body.slice(open.length, -close.length)
+      expect(inner).not.toContain('<!--')
+      expect(inner).not.toContain('-->')
+      expect(inner).toContain('Branch only')
+    },
+  )
+
   test('renders Outlook conditional content', async () => {
     const { html } = await render(
       <Html>
