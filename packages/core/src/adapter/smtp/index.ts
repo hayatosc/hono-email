@@ -290,13 +290,16 @@ export class SmtpTransport implements EmailAdapter {
       return 'The operation was aborted.'
     }
 
+    // Set once the body is being written: an abort after that may follow the server's
+    // acceptance, so the message must not be sent again.
+    let bodyWritten = false
     const abortReceipt = (reason?: unknown): SendEmailReceipt => ({
       successful: false,
       accepted: [],
       rejected: envelope.recipients,
       errorMessages: [resolveErrorMessage(reason)],
       category: 'timeout',
-      permanent: false,
+      permanent: bodyWritten,
     })
 
     if (options?.signal?.aborted) {
@@ -326,6 +329,9 @@ export class SmtpTransport implements EmailAdapter {
           rawMessage,
           recipients: envelope.recipients,
           recipientRejectionPolicy,
+          onBodyWrite: () => {
+            bodyWritten = true
+          },
         })
 
         if (options?.signal) {

@@ -38,6 +38,8 @@ export type SmtpSendOptions = {
   recipients: string[]
   rawMessage: string
   recipientRejectionPolicy?: SmtpRecipientRejectionPolicy
+  /** Called just before the message body is written; from then on the server may accept it. */
+  onBodyWrite?: () => void
 }
 
 export type SmtpSendResult = {
@@ -576,6 +578,7 @@ class ReusableSmtpSession implements SmtpSession {
     const dataTerminator = rawMessage.endsWith(CRLF) ? `.${CRLF}` : `${CRLF}.${CRLF}`
     let dataResponse: SmtpCommandResponse
     try {
+      options.onBodyWrite?.()
       await this.#client.sendRaw(`${rawMessage}${dataTerminator}`)
       dataResponse = await this.#client.readResponse()
     } catch (error) {

@@ -1711,6 +1711,46 @@ describe('sendEmail over SMTP', () => {
     await smtp.close()
   })
 
+  test('reports an abort after the message body was written as permanent', async () => {
+    const mock = createMockConnector(async (server) => {
+      try {
+        await server.writeResponse('220 smtp.example.com ready\r\n')
+        await server.readLine()
+        await server.writeResponse('250 smtp.example.com\r\n')
+        await server.readLine()
+        await server.writeResponse('250 Sender ok\r\n')
+        await server.readLine()
+        await server.writeResponse('250 Recipient ok\r\n')
+        await server.readLine()
+        await server.writeResponse('354 Start mail input\r\n')
+        await server.readData()
+        // The server may queue the message but its 250 never arrives before the abort.
+        await Bun.sleep(150)
+      } catch {}
+    })
+    const smtp = new SmtpTransport({
+      connector: mock.connector,
+      hostname: 'smtp.example.com',
+      port: 25,
+      secure: false,
+    })
+
+    const controller = new AbortController()
+    const sendPromise = smtp.send(createEmailMessage('Late abort', 'recipient@example.com'), {
+      signal: controller.signal,
+    })
+    setTimeout(() => {
+      controller.abort(new DOMException('Timed out waiting for 250', 'TimeoutError'))
+    }, 50)
+
+    expect(await sendPromise).toMatchObject({
+      successful: false,
+      category: 'timeout',
+      permanent: true,
+    })
+    await smtp.close()
+  })
+
   test('aborts queued send while waiting for connection pool slot', async () => {
     const mock = createMockConnector(async (server, index) => {
       try {
