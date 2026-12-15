@@ -36,6 +36,22 @@ describe('Markdown', () => {
     expect(html).toContain('href="https://example.com"')
   })
 
+  test('numeric custom styles get px like element style props', async () => {
+    const { html } = await render(
+      <Markdown
+        markdownContainerStyles={{ padding: 12 }}
+        markdownCustomStyles={{ p: { marginBottom: 8, lineHeight: 1.5 }, h1: { fontSize: 20 } }}
+      >
+        {'# T\n\ntext'}
+      </Markdown>,
+      { onWarning: 'silent' },
+    )
+
+    expect(html).toContain('padding:12px')
+    expect(html).toContain('font-size:20px')
+    expect(html).toContain('margin-bottom:8px;line-height:1.5')
+  })
+
   test('keeps GFM column alignment over the default th text-align', async () => {
     const { html } = await render(
       <Markdown>{'| L | C | R | D |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |'}</Markdown>,

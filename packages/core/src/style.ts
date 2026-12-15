@@ -5,8 +5,19 @@ export type StyleRecord = Record<string, StyleValue>
 
 const kebabCasePattern = /[A-Z]/g
 
+// Same key and number handling as hono/jsx `style` props, so a style object means the same
+// in `markdownCustomStyles` as on an element: `padding: 8` is `8px`, `lineHeight: 1.5` and
+// `fontWeight: 700` stay unitless, and keys that start with `-` are kept as written.
 const toKebabCase = (value: string): string =>
-  value.replace(kebabCasePattern, (match) => `-${match.toLowerCase()}`)
+  value.startsWith('-')
+    ? value
+    : value.replace(kebabCasePattern, (match) => `-${match.toLowerCase()}`)
+
+const UNITLESS_PROPERTY_PATTERN =
+  /^(?:a|border-im|column(?:-c|s)|flex(?:$|-[^b])|grid-(?!.*gap)(?:ar|[^a])|font-w|li|or|sca|st|ta|wido|z)|ty$/
+
+const formatStyleNumber = (property: string, value: number): string =>
+  UNITLESS_PROPERTY_PATTERN.test(property) ? `${value}` : `${value}px`
 
 export const styleObjectFromUnknown = (style: unknown): StyleRecord | undefined => {
   if (typeof style === 'object' && style !== null && !Array.isArray(style)) {
@@ -48,7 +59,8 @@ export const normalizeStyleObject = (
       continue
     }
 
-    normalized[toKebabCase(key)] = `${value}`
+    const property = toKebabCase(key)
+    normalized[property] = typeof value === 'number' ? formatStyleNumber(property, value) : value
   }
 
   return normalized
