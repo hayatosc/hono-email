@@ -257,14 +257,12 @@ export const Heading: FC<HeadingProps> = ({
   ...props
 }) => {
   const Tag = as
+  const headingStyle = {
+    ...withMargin({ m, mb, ml, mr, mt, mx, my }),
+    ...styleObjectFromUnknown(style),
+  }
   return (
-    <Tag
-      {...props}
-      style={{
-        ...withMargin({ m, mb, ml, mr, mt, mx, my }),
-        ...styleObjectFromUnknown(style),
-      }}
-    >
+    <Tag {...props} style={Object.keys(headingStyle).length > 0 ? headingStyle : undefined}>
       {children}
     </Tag>
   )

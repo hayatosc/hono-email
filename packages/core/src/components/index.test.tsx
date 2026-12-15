@@ -55,7 +55,7 @@ describe('email components', () => {
     expect(html).toContain('<html lang="ja">')
     expect(html).toContain('<title>Welcome</title>')
     expect(html).toContain('Preview text')
-    expect(html).toContain('<h2 style="">Hello</h2>')
+    expect(html).toContain('<h2>Hello</h2>')
     expect(html).toContain(
       '<p style="font-size:14px;line-height:24px;margin-top:16px;margin-bottom:16px">World</p>',
     )
@@ -619,5 +619,9 @@ describe('string style props', () => {
     expect(
       await renderHtml(<Heading style="-webkit-text-size-adjust:none;--gap:4px">c</Heading>),
     ).toBe('<h1 style="-webkit-text-size-adjust:none;--gap:4px">c</h1>')
+  })
+
+  test('Heading without styles writes no empty style attribute', async () => {
+    expect(await renderHtml(<Heading as="h2">d</Heading>)).toBe('<h2>d</h2>')
   })
 })
