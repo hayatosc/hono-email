@@ -4,6 +4,14 @@ import { Body, Button, Html, Preview, render, Text } from '../index'
 import { renderPlainText } from './index'
 
 describe('plain text HTML boundaries', () => {
+  test('trims link hrefs and keeps only the label for an empty href', () => {
+    const html = '<p><a href="">Home</a> <a href="  https://example.com/a  ">Go</a></p>'
+
+    expect(renderPlainText(html)).toBe('Home Go (https://example.com/a)')
+    expect(renderPlainText(html, { linkFormat: 'href-only' })).toBe('Home https://example.com/a')
+    expect(renderPlainText('<p><a href=" ">Home</a></p>')).toBe('Home')
+  })
+
   test.each([
     '<p title="1 > 0 <h1>attribute heading</h1>">Body</p>',
     "<p title='1 > 0 <img alt=attribute-image>'>Body</p>",

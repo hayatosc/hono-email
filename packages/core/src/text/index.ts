@@ -103,15 +103,22 @@ const formatLink = (
   href: string,
   linkFormat: Required<PlainTextRenderOptions>['linkFormat'],
 ): string => {
+  // Browsers strip a URL's surrounding whitespace; an empty href points at the page itself
+  // and gives the reader nothing to follow, so only the label is kept.
+  const target = href.replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, '')
+  if (target === '') {
+    return label
+  }
+
   if (linkFormat === 'href-only') {
-    return href
+    return target
   }
 
   if (linkFormat === 'text-only') {
     return label
   }
 
-  return label.trim() === '' ? href : `${label} (${href})`
+  return label.trim() === '' ? target : `${label} (${target})`
 }
 
 const nextListMarker = (stack: OpenElement[], bullet: string): string => {
