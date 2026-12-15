@@ -1,6 +1,6 @@
 import { HTMLRewriter } from 'htmlrewriter'
 
-import { mergeStyleAttributes } from '../style'
+import { isImportantValue, mergeStyleAttributes } from '../style'
 import type { CssBuildArtifact } from './artifact'
 
 // Class names come from user markup, so `toString` or `constructor` must not resolve to
@@ -121,6 +121,7 @@ export const inlineCssArtifact = async (
 
         inlineDeclarations.sort(
           (left, right) =>
+            Number(isImportantValue(left.value)) - Number(isImportantValue(right.value)) ||
             left.sourceOrder - right.sourceOrder ||
             left.tokenIndex - right.tokenIndex ||
             left.declarationIndex - right.declarationIndex,

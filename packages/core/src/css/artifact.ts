@@ -1,3 +1,4 @@
+import { isImportantValue } from '../style'
 import * as csstree from './csstree'
 import {
   escapeSelector,
@@ -137,6 +138,32 @@ const serializeDeclarations = (declarations: Record<string, string>, important: 
   Object.entries(declarations)
     .map(([property, value]) => `${property}:${value}${important ? ' !important' : ''}`)
     .join(';')
+
+// An `!important` class rule (Tailwind's `!` prefix) beats the element's own inline style
+// and later rules in the browser, so the inlined value keeps the flag for the merge to see.
+const markImportantDeclarations = (
+  normalized: Record<string, string>,
+  source: Record<string, string>,
+  importantProperties: ReadonlySet<string>,
+  cssVariables: Record<string, string>,
+): Record<string, string> => {
+  if (importantProperties.size === 0) return normalized
+
+  const marked = { ...normalized }
+  for (const property of importantProperties) {
+    const value = source[property]
+    if (value === undefined) continue
+    // One source property can expand to several (`padding-inline`), so the flag follows
+    // whatever it normalizes into.
+    for (const output of Object.keys(normalizeDeclarations({ [property]: value }, cssVariables))) {
+      const current = marked[output]
+      if (current !== undefined && !isImportantValue(current)) {
+        marked[output] = `${current} !important`
+      }
+    }
+  }
+  return marked
+}
 
 const mergeStylesByClass = (
   target: Record<string, Record<string, string>>,
@@ -298,9 +325,12 @@ export const buildCssArtifact = ({ css, classes }: BuildCssArtifactOptions): Css
       registerClass(classToken)
 
       const directDeclarations: Record<string, string> = {}
+      const importantProperties = new Set<string>()
       for (const child of childNodes(node)) {
         if (child.type === 'Declaration') {
           directDeclarations[child.property] = csstree.generate(child.value)
+          if (child.important) importantProperties.add(child.property)
+          else importantProperties.delete(child.property)
           continue
         }
 
@@ -346,7 +376,12 @@ export const buildCssArtifact = ({ css, classes }: BuildCssArtifactOptions): Css
           inlineStylesByClass,
           inlineStyleOrderByClass,
           classToken,
-          normalizedDirectDeclarations,
+          markImportantDeclarations(
+            normalizedDirectDeclarations,
+            directDeclarations,
+            importantProperties,
+            cssVariables,
+          ),
           currentRuleOrder,
         )
       }

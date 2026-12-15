@@ -117,6 +117,10 @@ export const parseStyleAttribute = (style?: string): Record<string, string> => {
     }, {})
 }
 
+const IMPORTANT_VALUE_PATTERN = /!\s*important\s*$/i
+
+export const isImportantValue = (value: string): boolean => IMPORTANT_VALUE_PATTERN.test(value)
+
 export const serializeStyleAttribute = (style: Record<string, string>): string =>
   Object.entries(style)
     .map(([property, value]) => `${property}:${value}`)
@@ -127,7 +131,7 @@ export const serializeStyleAttribute = (style: Record<string, string>): string =
  *
  * Declarations in `highPrecedenceStyle` override matching properties in
  * `lowPrecedenceStyle` and are serialized last, so they win in the resulting
- * `style` attribute.
+ * `style` attribute, unless only the `lowPrecedenceStyle` value is `!important`.
  *
  * @param highPrecedenceStyle - Declarations that win over `lowPrecedenceStyle`.
  * @param lowPrecedenceStyle - Declarations used only for properties that
@@ -140,6 +144,9 @@ export const mergeStyleAttributes = (
 ): string => {
   const merged = { ...lowPrecedenceStyle }
   for (const [property, value] of Object.entries(parseStyleAttribute(highPrecedenceStyle))) {
+    // The cascade lets an important declaration win over a normal one regardless of origin.
+    const low = merged[property]
+    if (low !== undefined && isImportantValue(low) && !isImportantValue(value)) continue
     delete merged[property]
     merged[property] = value
   }
