@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { normalizeDeclarations } from '../css/normalize'
+import { tokenizeHtml } from '../html-tokenizer'
 import { Body, Conditional, Flex, Grid, Html, render, Text } from '../index'
 import { renderPlainText } from '../text'
 import { prettyPrintHtml } from './pretty'
@@ -66,8 +67,11 @@ describe('Conditional boundaries', () => {
         </Conditional>
       </Conditional>,
     )
-    expect(html.match(/-->/g)).toHaveLength(1)
-    expect(html).toContain('>b</p>')
+    const comments = Array.from(tokenizeHtml(html)).filter((token) => token.type === 'comment')
+    expect(comments).toHaveLength(1)
+    expect(comments[0]?.raw).toStartWith('<!--[if mso]>')
+    expect(comments[0]?.raw).toContain('>a</p>')
+    expect(comments[0]?.raw).toContain('>b</p>')
   })
 
   test('a notMso branch inside mso is dropped, an mso branch inside notMso too', async () => {
