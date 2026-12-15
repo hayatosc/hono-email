@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
+import { raw } from 'hono/html'
+
 import { normalizeDeclarations } from '../css/normalize'
 import { tokenizeHtml } from '../html-tokenizer'
 import { Body, Conditional, Flex, Grid, Html, render, Text } from '../index'
@@ -72,6 +74,25 @@ describe('Conditional boundaries', () => {
     expect(comments[0]?.raw).toStartWith('<!--[if mso]>')
     expect(comments[0]?.raw).toContain('>a</p>')
     expect(comments[0]?.raw).toContain('>b</p>')
+  })
+
+  test('other comments inside an mso branch do not end it early', async () => {
+    const plain = await body(<Conditional mso>{raw('<!-- note --><p>mso only</p>')}</Conditional>)
+    const versioned = await body(
+      <Conditional mso>
+        {raw('<!--[if gte mso 9]><p>v</p><![endif]--><p>mso only</p>')}
+      </Conditional>,
+    )
+
+    // Every token outside a comment would be shown by all clients.
+    for (const html of [plain, versioned]) {
+      const visible = Array.from(tokenizeHtml(html)).filter((token) => token.type !== 'comment')
+      expect(visible).toEqual([])
+    }
+    expect(plain).toBe('<!--[if mso]><p>mso only</p><![endif]-->')
+    expect(versioned).toBe(
+      '<!--[if mso]><![endif]--><!--[if (mso)&(gte mso 9)]><p>v</p><![endif]--><!--[if mso]><p>mso only</p><![endif]-->',
+    )
   })
 
   test('a notMso branch inside mso is dropped, an mso branch inside notMso too', async () => {

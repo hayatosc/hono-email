@@ -159,6 +159,16 @@ const NOT_MSO_CLOSE = '<!--<![endif]-->'
 // A comment ends at the first `-->`, so a nested conditional (e.g. from LinkButton) would
 // close the outer one early. Inside a branch the condition is already decided: a nested
 // block with the same condition is unwrapped and one with the opposite condition dropped.
+// Any other comment inside an mso branch would also end it early. A plain comment is
+// invisible anyway and is dropped; another conditional is moved out of the branch and
+// combined with it, since conditional expressions support `&`.
+const flattenCommentInsideMso = (comment: string): string => {
+  const condition = /^<!--\[if ([^\]]+)\]>/.exec(comment)
+  if (condition === null || !comment.endsWith(MSO_CLOSE)) return ''
+  const payload = comment.slice(condition[0].length, -MSO_CLOSE.length)
+  return `${MSO_CLOSE}<!--[if (mso)&(${condition[1]})]>${payload}${MSO_CLOSE}${MSO_OPEN}`
+}
+
 const flattenNestedConditionals = (html: string, insideMso: boolean): string => {
   let output = ''
   let insideNotMso = false
@@ -175,6 +185,8 @@ const flattenNestedConditionals = (html: string, insideMso: boolean): string => 
       token.raw.endsWith(MSO_CLOSE)
     ) {
       if (insideMso) output += token.raw.slice(MSO_OPEN.length, -MSO_CLOSE.length)
+    } else if (insideMso && token.type === 'comment') {
+      output += flattenCommentInsideMso(token.raw)
     } else {
       output += token.raw
     }
