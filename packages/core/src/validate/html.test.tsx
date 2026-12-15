@@ -579,6 +579,29 @@ describe('render strict mode', () => {
   })
 
   test.each([
+    [
+      '<a href="javascript:alert(1)" href="https://example.com">Open</a>',
+      "unsafe 'javascript:' URL scheme",
+    ],
+    [
+      '<a HREF="javascript:alert(1)" href="https://example.com">Open</a>',
+      "unsafe 'javascript:' URL scheme",
+    ],
+    [
+      '<img src="javascript:alert(1)" src="https://example.com/a.png" alt="">',
+      "unsafe 'javascript:' URL scheme",
+    ],
+  ])('checks the first of repeated attributes, as browsers use it: %s', (html, message) => {
+    expect(() => validateHtml(html)).toThrow(message)
+  })
+
+  test('a later repeated attribute does not replace the first', () => {
+    expect(() =>
+      validateHtml('<a href="https://example.com" href="javascript:alert(1)">Open</a>'),
+    ).not.toThrow()
+  })
+
+  test.each([
     '<!--[if mso]><form>Open</form>-->',
     '<!--[if mso]><form>Open</form><![endif]',
     '<!--[if mso]><form>Open</form>',

@@ -15,7 +15,7 @@ describe('validation tag boundaries', () => {
           ['href', 'https://example.com'],
           ['title', 'a > b'],
           ['disabled', undefined],
-          ['x', 'two'],
+          ['x', 'one'], // HTML keeps the first of repeated attributes
         ]),
       },
     ])
