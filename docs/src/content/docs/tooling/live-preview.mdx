@@ -62,14 +62,14 @@ bunx hono-email preview --dir ./emails
 
 ### Options
 
-| Option                | Description                                                                                     |
-| --------------------- | ----------------------------------------------------------------------------------------------- |
-| `-d, --dir <path>`    | The directory to search for email templates recursively. Defaults to `./emails`.                |
-| `-p, --port <port>`   | The port to run the server on. Defaults to `3000`.                                              |
-| `--host <host>`       | The host to bind. Defaults to `127.0.0.1`.                                                      |
-| `-f, --file <path>`   | A Vite config file to load. By default none is loaded.                                          |
-| `--tailwind <mode>`   | Email Tailwind integration: `on`, `off`, or `auto` (the default).                               |
-| `--static-dir <path>` | Serve local static assets at `/static/*` (defaults to `<dir>/static`; pass `false` to disable). |
+| Option                | Description                                                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-d, --dir <path>`    | The directory to search for email templates recursively. Defaults to `./emails`. Every `.tsx` and `.jsx` file is a template, except `*.test.*`, `*.spec.*` and `*.stories.*` files, hidden files, and folders such as `node_modules` and `dist`. |
+| `-p, --port <port>`   | The port to run the server on. Defaults to `3000`.                                                                                                                                                                                               |
+| `--host <host>`       | The host to bind. Defaults to `127.0.0.1`.                                                                                                                                                                                                       |
+| `-f, --file <path>`   | A Vite config file to load. By default none is loaded.                                                                                                                                                                                           |
+| `--tailwind <mode>`   | Email Tailwind integration: `on`, `off`, or `auto` (the default).                                                                                                                                                                                |
+| `--static-dir <path>` | Serve local static assets at `/static/*` (defaults to `<dir>/static`; pass `false` to disable).                                                                                                                                                  |
 
 ## Preview UI controls
 

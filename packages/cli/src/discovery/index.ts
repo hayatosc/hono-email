@@ -24,6 +24,12 @@ function templateName(absDir: string, filePath: string): string {
 }
 
 const TEMPLATE_EXTENSION = /\.(tsx|jsx)$/
+// Colocated tests and stories export no email component, so `check` and `export` would
+// fail on them as broken templates.
+const NON_TEMPLATE_SUFFIX = /\.(?:test|spec|stories)\.(?:tsx|jsx)$/
+
+const isTemplateFileName = (name: string): boolean =>
+  TEMPLATE_EXTENSION.test(name) && !NON_TEMPLATE_SUFFIX.test(name)
 const IGNORED_DIRECTORY_NAMES = new Set([
   'node_modules',
   '.git',
@@ -108,7 +114,7 @@ function walkDirectory(
         const stat = statSync(filePath)
         if (stat.isDirectory()) {
           walkDirectory(filePath, files, visitedDirectories, rootDirectory)
-        } else if (stat.isFile() && TEMPLATE_EXTENSION.test(entry.name)) {
+        } else if (stat.isFile() && isTemplateFileName(entry.name)) {
           files.push(filePath)
         }
       } catch {
@@ -117,7 +123,7 @@ function walkDirectory(
       continue
     }
 
-    if (entry.isFile() && !shouldSkipHidden(entry.name) && TEMPLATE_EXTENSION.test(entry.name)) {
+    if (entry.isFile() && !shouldSkipHidden(entry.name) && isTemplateFileName(entry.name)) {
       files.push(filePath)
     }
   }

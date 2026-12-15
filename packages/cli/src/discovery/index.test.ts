@@ -60,6 +60,32 @@ describe('discoverTemplates exclusions and cache', () => {
     }
   })
 
+  test('skips colocated test, spec and story files', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'hono-email-colocated-'))
+    try {
+      for (const name of [
+        'welcome.tsx',
+        'welcome.test.tsx',
+        'welcome.spec.jsx',
+        'welcome.stories.tsx',
+        'contest.tsx',
+      ]) {
+        writeFileSync(join(tempDir, name), '')
+      }
+      mkdirSync(join(tempDir, 'linked'))
+      writeFileSync(join(tempDir, 'linked', 'target.test.tsx'), '')
+      symlinkSync(join(tempDir, 'linked', 'target.test.tsx'), join(tempDir, 'alias.test.tsx'))
+
+      expect(discoverTemplates(tempDir).map((template) => template.name)).toEqual([
+        'Contest',
+        'Welcome',
+      ])
+    } finally {
+      invalidateTemplateDiscovery(tempDir)
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
+
   test('skips hidden template files', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'hono-email-hidden-files-'))
     try {
