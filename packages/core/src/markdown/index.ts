@@ -470,6 +470,15 @@ export const renderMarkdownHtml = async (
     }
   }
 
+  // A GFM column alignment (`:-:`) arrives as `align`, which any CSS `text-align`, such as
+  // the default left alignment of `th`, would override.
+  const columnAlignment = (el: { getAttribute(n: string): string | null }) => {
+    const align = el.getAttribute('align')?.trim().toLowerCase()
+    return align === 'left' || align === 'center' || align === 'right'
+      ? { 'text-align': align }
+      : {}
+  }
+
   let insidePre = false
   let divDepth = 0
 
@@ -604,13 +613,13 @@ export const renderMarkdownHtml = async (
     })
     .on('td', {
       element(el) {
-        applyStyle(el, styles.td)
+        applyStyle(el, { ...styles.td, ...columnAlignment(el) })
         applyClassName(el, classNames.td)
       },
     })
     .on('th', {
       element(el) {
-        applyStyle(el, styles.th)
+        applyStyle(el, { ...styles.th, ...columnAlignment(el) })
         applyClassName(el, classNames.th)
       },
     })

@@ -36,6 +36,26 @@ describe('Markdown', () => {
     expect(html).toContain('href="https://example.com"')
   })
 
+  test('keeps GFM column alignment over the default th text-align', async () => {
+    const { html } = await render(
+      <Markdown>{'| L | C | R | D |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |'}</Markdown>,
+      { onWarning: 'silent' },
+    )
+    const cells = html.match(/<t[hd][\s>][^>]*>/g) ?? []
+    const alignOf = (tag: string) => tag.match(/text-align:([a-z]+)/)?.[1]
+
+    expect(cells.map(alignOf)).toEqual([
+      'left',
+      'center',
+      'right',
+      'left',
+      'left',
+      'center',
+      'right',
+      undefined,
+    ])
+  })
+
   test('sanitizes unsafe raw html and applies custom styles', async () => {
     const { html } = await render(
       <Html>
