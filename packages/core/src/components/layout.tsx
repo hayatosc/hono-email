@@ -451,9 +451,13 @@ export const Card: FC<CardProps> = ({
   return (
     <table
       {...PRESENTATION_TABLE_PROPS}
-      width={cardWidth}
+      width={cardWidth === undefined ? undefined : toHtmlDimension(cardWidth)}
       {...props}
-      style={styleObjectFromUnknown(style)}
+      style={
+        cardWidth !== undefined && toHtmlDimension(cardWidth) === undefined
+          ? { width: cardWidth, ...styleObjectFromUnknown(style) }
+          : styleObjectFromUnknown(style)
+      }
     >
       <tbody>
         <tr>

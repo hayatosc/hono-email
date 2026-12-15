@@ -404,6 +404,16 @@ describe('email components', () => {
     },
   )
 
+  test('sizes Card in CSS when its width is not a plain pixel or percentage', async () => {
+    const rem = await render(<Card width="30rem">x</Card>)
+    const px = await render(<Card width={600}>x</Card>)
+    const percent = await render(<Card>x</Card>)
+
+    expect(rem.html).toContain('role="presentation" style="width:30rem">')
+    expect(px.html).toContain('role="presentation" width="600">')
+    expect(percent.html).toContain('role="presentation" width="100%">')
+  })
+
   test('renders Card as a bordered table container', async () => {
     const { html } = await render(
       <Html>
