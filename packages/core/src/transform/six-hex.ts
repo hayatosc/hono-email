@@ -1,8 +1,10 @@
 import { collectCssDeclarations } from '../css/csstree'
 import { rawTextElement, tokenizeHtml, type HtmlTagToken } from '../html-tokenizer'
 
+// Character references (`&#160;` in a style attribute) are matched first so their digits
+// are not read as a color.
 const SHORT_HEX_OR_URL_PATTERN =
-  /url\([^)]*\)|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
+  /url\([^)]*\)|&#x?[0-9a-f]+;?|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
 // Matches one attribute at a time so quoted values are consumed whole and a
 // `style=` inside another attribute's value (or `data-style=`) is never treated as style.
 const ATTRIBUTE_PATTERN = /([^\s"'=<>/]+)(\s*=\s*)?("[^"]*"|'[^']*'|[^\s"'=<>`]+)?/g

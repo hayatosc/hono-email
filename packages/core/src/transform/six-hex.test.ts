@@ -29,6 +29,12 @@ describe('expandShortHex', () => {
 })
 
 describe('ensureSixHex', () => {
+  test('leaves character references in style attributes alone', () => {
+    expect(ensureSixHex('<p style="content:&#160;;color:#abc;quotes:&#x201C;">x</p>')).toBe(
+      '<p style="content:&#160;;color:#aabbcc;quotes:&#x201C;">x</p>',
+    )
+  })
+
   test('expands only attributes named style', () => {
     expect(
       ensureSixHex(
