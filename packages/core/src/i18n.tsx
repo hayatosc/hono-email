@@ -55,6 +55,8 @@ export const useLocale = (): string => useContext(LocaleContext)
  * 2. Language-only subtag (`'pt'`)
  * 3. Default locale (`defaultLocale`, defaults to `'en'`)
  *
+ * Keys are matched case-insensitively (`'pt-br'` finds `'pt-BR'`); an exact key wins.
+ *
  * @param catalogs - Dictionary mapping locale codes to translation objects.
  * @param defaultLocale - Fallback locale code. Defaults to `'en'`.
  * @returns A translation resolver function accepting an optional locale override (defaults to `useLocale()`).
@@ -78,8 +80,13 @@ export function createTranslator<TDict extends Record<string, unknown>>(
 ): (locale?: string) => TDict {
   return (locale = useLocale()): TDict => {
     // Locales often come from request headers, so `constructor` must not resolve to Object's.
-    const lookup = (key: string): TDict | undefined =>
-      Object.hasOwn(catalogs, key) ? catalogs[key] : undefined
+    // Language tags are case-insensitive (`pt-br` is `pt-BR`); an exact key is preferred.
+    const lookup = (key: string): TDict | undefined => {
+      if (Object.hasOwn(catalogs, key)) return catalogs[key]
+      const lower = key.toLowerCase()
+      const match = Object.keys(catalogs).find((candidate) => candidate.toLowerCase() === lower)
+      return match === undefined ? undefined : catalogs[match]
+    }
     const directMatch = lookup(locale)
     if (directMatch !== undefined) {
       return directMatch

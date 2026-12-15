@@ -175,4 +175,19 @@ describe('i18n (LocaleContext, useLocale, createTranslator)', () => {
     expect(localized.html).toContain('<html lang="ja">')
     expect(explicit.html).toContain('<html lang="fr">')
   })
+
+  it('createTranslator matches locales case-insensitively, preferring an exact key', () => {
+    const t = createTranslator({
+      en: { hello: 'Hello' },
+      'pt-BR': { hello: 'Olá' },
+      ja: { hello: 'こんにちは' },
+      JA: { hello: 'exact JA' },
+    })
+
+    expect(t('pt-br').hello).toBe('Olá')
+    expect(t('PT-BR').hello).toBe('Olá')
+    expect(t('Ja-JP').hello).toBe('こんにちは')
+    expect(t('JA').hello).toBe('exact JA')
+    expect(t('constructor').hello).toBe('Hello')
+  })
 })
