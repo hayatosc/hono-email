@@ -4,6 +4,7 @@ import { Style, css } from 'hono/css'
 import { raw } from 'hono/html'
 
 import { throwingRejection } from '../../../../test-utils/promise'
+import { tokenizeHtml } from '../html-tokenizer'
 import {
   Body,
   Conditional,
@@ -13,6 +14,11 @@ import {
   buildTailwindArtifactFromCss,
   render,
 } from '../index'
+
+const styleTagCount = (html: string): number =>
+  Array.from(tokenizeHtml(html)).filter(
+    (token) => token.type === 'tag' && token.name === 'style' && !token.closing,
+  ).length
 
 const renderOptions = { doctype: false, minify: false, onWarning: 'error' } as const
 
@@ -115,7 +121,7 @@ describe('nested Tailwind', () => {
     expect(html).toContain(
       '<head><meta charset="utf-8"><style data-hono-email-head="true">.hover-accent:hover{color:#aabbcc !important}@media (min-width:640px){.sm\\:accent{color:#445566 !important}}</style></head>',
     )
-    expect(html.match(/<style\b/g)).toHaveLength(1)
+    expect(styleTagCount(html)).toBe(1)
     expect(html).not.toContain('hono-email-tw-processed')
   })
 
@@ -178,7 +184,7 @@ describe('nested Tailwind', () => {
     expect(html).toContain(
       '<body><p class="hover-outer">Outer</p><p class="hover-inner">Inner</p></body>',
     )
-    expect(html.match(/<style\b/g)).toHaveLength(2)
+    expect(styleTagCount(html)).toBe(2)
     expect(html).not.toContain('hono-email-tw-warning')
     expect(html).not.toContain('hono-email-tw-processed')
   })
