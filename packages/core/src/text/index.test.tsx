@@ -4,6 +4,12 @@ import { Body, Button, Html, Preview, render, Text } from '../index'
 import { renderPlainText } from './index'
 
 describe('plain text HTML boundaries', () => {
+  test('an ordered item value sets its number and the ones after it', () => {
+    expect(
+      renderPlainText('<ol><li>a</li><li value="5">b</li><li>c</li><li value="x">d</li></ol>'),
+    ).toBe('1. a\n5. b\n6. c\n7. d')
+  })
+
   test('trims link hrefs and keeps only the label for an empty href', () => {
     const html = '<p><a href="">Home</a> <a href="  https://example.com/a  ">Go</a></p>'
 

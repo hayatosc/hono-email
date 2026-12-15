@@ -121,14 +121,15 @@ const formatLink = (
   return label.trim() === '' ? target : `${label} (${target})`
 }
 
-const nextListMarker = (stack: OpenElement[], bullet: string): string => {
+const nextListMarker = (stack: OpenElement[], bullet: string, value?: number): string => {
   for (let index = stack.length - 1; index >= 0; index -= 1) {
     const element = stack[index]
     if (element?.tag === 'ul') return bullet
     if (element?.tag === 'ol') {
       if (element.nextNumber === undefined) return bullet
-      const number = element.nextNumber
-      element.nextNumber += 1
+      // `<li value>` sets this item's number, and the following items count on from it.
+      const number = value ?? element.nextNumber
+      element.nextNumber = number + 1
       return `${number}.`
     }
   }
@@ -256,7 +257,8 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
     } else if (tag === 'br') {
       text += '\n'
     } else if (tag === 'li') {
-      text += `\n${nextListMarker(stack, resolvedOptions.listBullet)} `
+      const value = Number.parseInt(readAttribute(attributes, 'value') ?? '', 10)
+      text += `\n${nextListMarker(stack, resolvedOptions.listBullet, Number.isSafeInteger(value) ? value : undefined)} `
     } else if (tag === 'img') {
       text += formatImage(attributes, resolvedOptions.includeImageAlt)
     } else if (heading) {
