@@ -118,6 +118,8 @@ export default function WelcomeEmail({ name, appName, trialDays }: WelcomeEmailP
 
 Supported field types include `string`, `number`, `boolean`, `select`, and `array`. `definePreviewProps<Props>()` checks field names, types, defaults and select options against `Props` and returns the object unchanged; a plain object with `satisfies PreviewPropsConfig` also works.
 
+The schema can also be set on the component itself (`WelcomeEmail.previewProps = { ... }`); this is how a template that only has a named export is found. A module-level `previewProps` export takes precedence.
+
 ### Array prop example
 
 ```tsx

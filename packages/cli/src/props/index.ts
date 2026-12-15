@@ -147,11 +147,19 @@ function normalizeSchema(raw: Record<string, unknown>): PropsSchema {
 /**
  * Extract a props schema from a template module's `previewProps` export.
  *
- * If the module does not export `previewProps`, returns an empty schema
+ * Without a module-level `previewProps`, the resolved component's own `previewProps`
+ * property is used. If neither exists, returns an empty schema
  * so the preview UI can fall back to JSON mode.
  */
 export function extractPropsSchema(mod: Record<string, unknown>): PropsSchema {
-  const raw = mod.previewProps
+  // A component with its own `previewProps` is how resolveComponent finds a named export,
+  // so that object is its schema when the module exports none.
+  const component = resolveComponent(mod)
+  const raw: unknown = isObject(mod.previewProps)
+    ? mod.previewProps
+    : component === null
+      ? undefined
+      : Reflect.get(component, 'previewProps')
   if (!isObject(raw)) {
     return {}
   }
