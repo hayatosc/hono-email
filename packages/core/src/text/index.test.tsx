@@ -131,6 +131,17 @@ describe('plain text formatting compatibility', () => {
     ).toBe('Name Value\nPlan Pro')
   })
 
+  test.each([
+    ['<ol><li>One</li><li>Two</li></ol>', '1. One\n2. Two'],
+    ['<ol start="3"><li>C</li><li>D</li></ol>', '3. C\n4. D'],
+    ['<ol start="x"><li>A</li></ol>', '1. A'],
+    ['<ol reversed><li>A</li><li>B</li></ol>', '- A\n- B'],
+    ['<ol><li>A<ul><li>x</li></ul></li><li>B</li></ol>', '1. A\n- x\n2. B'],
+    ['<ul><li>A<ol><li>x</li><li>y</li></ol></li></ul>', '- A\n1. x\n2. y'],
+  ])('numbers ordered list items: %s', (html, expected) => {
+    expect(renderPlainText(html)).toBe(expected)
+  })
+
   test('starts a block that follows a list on its own line', () => {
     expect(renderPlainText('<ul><li>One</li><li>Two</li></ul><div>After</div>')).toBe(
       '- One\n- Two\nAfter',

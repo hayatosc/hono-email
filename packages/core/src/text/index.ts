@@ -1,6 +1,6 @@
 import { decodeNamedCharacterReference } from 'decode-named-character-reference'
 
-import { readAttribute } from '../html-attribute'
+import { hasAttribute, readAttribute } from '../html-attribute'
 import { tokenizeHtml } from '../html-tokenizer'
 
 export type PlainTextRenderOptions = {
@@ -60,6 +60,8 @@ type OpenElement = {
   skipped: boolean
   preStart?: number
   link?: { href: string; start: number; contentStart: number }
+  /** Number of the next item of an `<ol>`; unset for bulleted lists. */
+  nextNumber?: number
 }
 
 const ENTITY_PATTERN = /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi
@@ -110,6 +112,20 @@ const formatLink = (
   }
 
   return label.trim() === '' ? href : `${label} (${href})`
+}
+
+const nextListMarker = (stack: OpenElement[], bullet: string): string => {
+  for (let index = stack.length - 1; index >= 0; index -= 1) {
+    const element = stack[index]
+    if (element?.tag === 'ul') return bullet
+    if (element?.tag === 'ol') {
+      if (element.nextNumber === undefined) return bullet
+      const number = element.nextNumber
+      element.nextNumber += 1
+      return `${number}.`
+    }
+  }
+  return bullet
 }
 
 const formatImage = (attributes: string, includeImageAlt: boolean): string => {
@@ -205,6 +221,12 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
         readAttribute(attributes, 'data-hono-email-preview')?.toLowerCase() === 'true')
     const element: OpenElement = { tag, skipped }
 
+    // Numbers carry meaning in ordered steps. A reversed list counts down from a total that
+    // is not known yet, so it keeps bullets.
+    if (!skipped && tag === 'ol' && !hasAttribute(attributes, 'reversed')) {
+      const start = Number.parseInt(readAttribute(attributes, 'start') ?? '', 10)
+      element.nextNumber = Number.isSafeInteger(start) ? start : 1
+    }
     if (!skipped && tag === 'a') {
       const href = readAttribute(attributes, 'href')
       if (href !== undefined) element.link = { href, start: text.length, contentStart: token.end }
@@ -227,7 +249,7 @@ export const renderPlainText = (html: string, options: PlainTextRenderOptions = 
     } else if (tag === 'br') {
       text += '\n'
     } else if (tag === 'li') {
-      text += `\n${resolvedOptions.listBullet} `
+      text += `\n${nextListMarker(stack, resolvedOptions.listBullet)} `
     } else if (tag === 'img') {
       text += formatImage(attributes, resolvedOptions.includeImageAlt)
     } else if (heading) {
