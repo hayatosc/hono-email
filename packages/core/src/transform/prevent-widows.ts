@@ -32,6 +32,7 @@ const BLOCK_TAGS = new Set([
   'hr',
 ])
 
+const NBSP_REFERENCE_END = /&(?:nbsp|#160|#x0*a0);$/i
 const INCOMPLETE_MARKUP_PATTERN = /^<(?:\/?[a-z]|[!?])/i
 
 /**
@@ -71,7 +72,16 @@ export const preventWidows = (html: string): string => {
     let targetSpaceIndex = -1
     if (lastNonSpaceIndex !== -1) {
       for (let i = lastNonSpaceIndex - 1; i >= 0; i--) {
-        if (/\s/.test(combined.charAt(i))) {
+        const char = combined.charAt(i)
+        // The last word is already joined to the one before it (by the author or an
+        // earlier pass); joining one more word would make the unbreakable run longer.
+        if (
+          char === '\u00a0' ||
+          (char === ';' && NBSP_REFERENCE_END.test(combined.slice(0, i + 1)))
+        ) {
+          break
+        }
+        if (/\s/.test(char)) {
           targetSpaceIndex = i
           break
         }

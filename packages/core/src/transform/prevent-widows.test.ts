@@ -3,6 +3,19 @@ import { describe, expect, test } from 'bun:test'
 import { preventWidows } from './prevent-widows'
 
 describe('preventWidows', () => {
+  test('leaves a block whose last two words are already joined', () => {
+    for (const joined of ['two&nbsp;three', 'two&#160;three', 'two&#xA0;three', 'two\u00a0three']) {
+      const html = `<p>one ${joined}</p>`
+      expect(preventWidows(html)).toBe(html)
+    }
+  })
+
+  test('is idempotent', () => {
+    const html = '<p>Hello <img src="x.png"> world</p><p>Tom &amp; Jerry</p><td>Price: 10 €</td>'
+    const once = preventWidows(html)
+    expect(preventWidows(once)).toBe(once)
+  })
+
   test('joins the last two words with a non-breaking space', () => {
     expect(preventWidows('<p>Hello world</p>')).toBe('<p>Hello&nbsp;world</p>')
   })
