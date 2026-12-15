@@ -584,3 +584,40 @@ describe('email components', () => {
     expect(html).toContain('\ufeff')
   })
 })
+
+describe('string style props', () => {
+  const renderHtml = async (element: Parameters<typeof render>[0]): Promise<string> =>
+    (await render(element, { doctype: false, strict: false })).html
+
+  test('Text keeps a string style and reads its margin', async () => {
+    const html = await renderHtml(<Text style="color:red;margin:0">a</Text>)
+    expect(html).toContain('color:red')
+    expect(html).toContain('margin-top:0;margin-right:0;margin-bottom:0;margin-left:0')
+  })
+
+  test('Heading and Hr keep a string style', async () => {
+    expect(await renderHtml(<Heading style="color:red">b</Heading>)).toBe(
+      '<h1 style="color:red">b</h1>',
+    )
+    expect(await renderHtml(<Hr style="border-top-color:red" />)).toContain(
+      'border-top:1px solid #eaeaea;border-top-color:red',
+    )
+  })
+
+  test('LinkButton reads padding from a string style', async () => {
+    const html = await renderHtml(
+      <LinkButton href="https://example.com" style="padding:12px 20px;background-color:#000">
+        Go
+      </LinkButton>,
+    )
+    expect(html).toContain('background-color:#000000')
+    expect(html).toContain('padding-top:12px;padding-right:20px')
+    expect(html).toContain('mso-text-raise:18px')
+  })
+
+  test('vendor-prefixed and custom properties survive the string parse', async () => {
+    expect(
+      await renderHtml(<Heading style="-webkit-text-size-adjust:none;--gap:4px">c</Heading>),
+    ).toBe('<h1 style="-webkit-text-size-adjust:none;--gap:4px">c</h1>')
+  })
+})

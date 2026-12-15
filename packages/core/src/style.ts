@@ -19,7 +19,26 @@ const UNITLESS_PROPERTY_PATTERN =
 const formatStyleNumber = (property: string, value: number): string =>
   UNITLESS_PROPERTY_PATTERN.test(property) ? `${value}` : `${value}px`
 
+const toCamelCase = (property: string): string =>
+  property.startsWith('-')
+    ? property
+    : property.toLowerCase().replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase())
+
+/**
+ * Reads a JSX `style` prop as an object keyed like hono/jsx style objects.
+ *
+ * A string such as `"margin:0;color:red"` is parsed into camelCase keys, so components that
+ * read `margin` or `padding` from the prop see it the same way as an object.
+ */
 export const styleObjectFromUnknown = (style: unknown): StyleRecord | undefined => {
+  if (typeof style === 'string') {
+    const normalized: StyleRecord = {}
+    for (const [property, value] of Object.entries(parseStyleAttribute(style))) {
+      normalized[toCamelCase(property)] = value
+    }
+    return normalized
+  }
+
   if (typeof style === 'object' && style !== null && !Array.isArray(style)) {
     const normalized: StyleRecord = {}
 
