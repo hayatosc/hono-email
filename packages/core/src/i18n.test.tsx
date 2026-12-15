@@ -151,4 +151,28 @@ describe('i18n (LocaleContext, useLocale, createTranslator)', () => {
 
     expect(() => t('fr')).toThrow('Translation catalog for defaultLocale "en" not found')
   })
+
+  it('Html takes its lang from the render locale unless lang is given', async () => {
+    const plain = await render(
+      <Html>
+        <Body />
+      </Html>,
+    )
+    const localized = await render(
+      <Html>
+        <Body />
+      </Html>,
+      { locale: 'ja' },
+    )
+    const explicit = await render(
+      <Html lang="fr">
+        <Body />
+      </Html>,
+      { locale: 'ja' },
+    )
+
+    expect(plain.html).toContain('<html lang="en">')
+    expect(localized.html).toContain('<html lang="ja">')
+    expect(explicit.html).toContain('<html lang="fr">')
+  })
 })
