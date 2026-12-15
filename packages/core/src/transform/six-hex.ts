@@ -1,10 +1,10 @@
 import { collectCssDeclarations } from '../css/csstree'
 import { rawTextElement, tokenizeHtml, type HtmlTagToken } from '../html-tokenizer'
 
-// Character references (`&#160;` in a style attribute) are matched first so their digits
-// are not read as a color.
+// String literals (`content: "Order #123"`) and character references (`&#160;` in a style
+// attribute) are matched first so the text and digits inside them are not read as colors.
 const SHORT_HEX_OR_URL_PATTERN =
-  /url\([^)]*\)|&#x?[0-9a-f]+;?|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
+  /url\([^)]*\)|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'|&#x?[0-9a-f]+;?|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
 // Matches one attribute at a time so quoted values are consumed whole and a
 // `style=` inside another attribute's value (or `data-style=`) is never treated as style.
 const ATTRIBUTE_PATTERN = /([^\s"'=<>/]+)(\s*=\s*)?("[^"]*"|'[^']*'|[^\s"'=<>`]+)?/g
@@ -12,8 +12,8 @@ const ATTRIBUTE_PATTERN = /([^\s"'=<>/]+)(\s*=\s*)?("[^"]*"|'[^']*'|[^\s"'=<>`]+
 /**
  * Expands three-digit hex colors to six digits within a CSS string.
  *
- * `url(...)` tokens are skipped so URL hash fragments are not mistaken for hex
- * colors.
+ * `url(...)` tokens and quoted strings are skipped so URL hash fragments and text are not
+ * mistaken for hex colors.
  *
  * @param css - CSS text to process.
  * @returns CSS with `#abc` rewritten to `#aabbcc`.
