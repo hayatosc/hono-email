@@ -58,6 +58,10 @@ const INLINE_TAGS = new Set([
   'wbr',
 ])
 
+// Only ASCII whitespace is insignificant; `trim()` would also drop U+00A0, which keeps
+// spacer cells from collapsing.
+const ASCII_WHITESPACE_EDGES_PATTERN = /^[ \t\n\f\r]+|[ \t\n\f\r]+$/g
+
 const isBlockTag = (token: HtmlToken | undefined): boolean =>
   token?.type === 'tag' && !INLINE_TAGS.has(token.name)
 
@@ -94,7 +98,7 @@ const linesFromHtml = (html: string): string[] => {
   let current = ''
 
   const flush = () => {
-    const trimmed = current.trim()
+    const trimmed = current.replace(ASCII_WHITESPACE_EDGES_PATTERN, '')
     if (trimmed !== '') lines.push(trimmed)
     current = ''
   }

@@ -46,4 +46,13 @@ describe('render pretty output', () => {
       '<p>\n  <strong>Total</strong><span>:</span><a href="#">$5</a>\n</p>',
     )
   })
+
+  test('keeps non-ASCII spaces at line edges', () => {
+    expect(prettyPrintHtml('<table><tr><td>\n\u00a0\n</td></tr></table>')).toBe(
+      '<table>\n  <tr>\n    <td>\n      \u00a0\n    </td>\n  </tr>\n</table>',
+    )
+    expect(prettyPrintHtml('<p>Total:\n\u00a0100\u3000\n</p>')).toBe(
+      '<p>Total:\n\u00a0100\u3000\n</p>',
+    )
+  })
 })
