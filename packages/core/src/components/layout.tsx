@@ -103,6 +103,14 @@ const getCellVAlign = (
   return align === 'stretch' ? undefined : 'top'
 }
 
+// HTML width/height attributes read only a leading number ("1.5rem" is 1px), so gaps are
+// sized in CSS; the attribute is kept for clients that ignore CSS when it means the same.
+const toHtmlDimension = (value: string): string | undefined => {
+  const px = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(value)
+  if (px) return px[1]
+  return /^\d+(?:\.\d+)?%$/.test(value) ? value : undefined
+}
+
 const renderSpacerCell = (gap: string | undefined, direction: FlexDirection, index: number) => {
   if (!gap || index === 0) {
     return null
@@ -111,14 +119,23 @@ const renderSpacerCell = (gap: string | undefined, direction: FlexDirection, ind
   if (direction === 'column') {
     return (
       <tr aria-hidden="true">
-        <td height={gap} style={{ fontSize: '0px', lineHeight: '0px' }}>
+        <td
+          height={toHtmlDimension(gap)}
+          style={{ fontSize: '0px', lineHeight: '0px', height: gap }}
+        >
           &nbsp;
         </td>
       </tr>
     )
   }
 
-  return <td aria-hidden="true" style={{ fontSize: '0px', lineHeight: '0px' }} width={gap} />
+  return (
+    <td
+      aria-hidden="true"
+      style={{ fontSize: '0px', lineHeight: '0px', width: gap }}
+      width={toHtmlDimension(gap)}
+    />
+  )
 }
 
 // One cell per rendered child: a `.map()` result spreads into its items, and `false`,
@@ -368,8 +385,8 @@ export const Grid: FC<GridProps> = ({
               <tr aria-hidden="true">
                 <td
                   colSpan={columnCount * 2 - 1}
-                  height={gapSpace}
-                  style={{ fontSize: '0px', lineHeight: '0px' }}
+                  height={toHtmlDimension(gapSpace)}
+                  style={{ fontSize: '0px', lineHeight: '0px', height: gapSpace }}
                 >
                   &nbsp;
                 </td>
@@ -381,8 +398,8 @@ export const Grid: FC<GridProps> = ({
                   {gapSpace && columnIndex > 0 ? (
                     <td
                       aria-hidden="true"
-                      style={{ fontSize: '0px', lineHeight: '0px' }}
-                      width={gapSpace}
+                      style={{ fontSize: '0px', lineHeight: '0px', width: gapSpace }}
+                      width={toHtmlDimension(gapSpace)}
                     />
                   ) : null}
                   <td style={{ width: cellWidth }} valign={valign} width={cellWidth}>

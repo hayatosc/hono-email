@@ -298,7 +298,7 @@ describe('email components', () => {
     expect(html).toContain('<table border="0" cellPadding="0" cellSpacing="0" role="presentation"')
     expect(html).toContain('align="center"')
     expect(html).toContain('valign="middle"')
-    expect(html).toContain('width="12px"')
+    expect(html).toContain('style="font-size:0px;line-height:0px;width:12px" width="12"')
     expect(html).not.toContain('display:flex')
   })
 
@@ -314,8 +314,36 @@ describe('email components', () => {
       </Html>,
     )
 
-    expect(html).toContain('<td height="8px" style="font-size:0px;line-height:0px">')
+    expect(html).toContain('<td height="8" style="font-size:0px;line-height:0px;height:8px">')
     expect(html).toContain('<td valign="top">')
+  })
+
+  test('sizes Flex and Grid gaps in CSS, since width/height attributes read only a number', async () => {
+    const row = await render(
+      <Flex gap="1.5rem">
+        <Text>a</Text>
+        <Text>b</Text>
+      </Flex>,
+    )
+    const column = await render(
+      <Flex direction="column" gap="2em">
+        <Text>a</Text>
+        <Text>b</Text>
+      </Flex>,
+    )
+    const grid = await render(
+      <Grid columns={2} gap="5%">
+        <Text>a</Text>
+        <Text>b</Text>
+        <Text>c</Text>
+      </Grid>,
+    )
+
+    expect(row.html).toContain(
+      '<td aria-hidden="true" style="font-size:0px;line-height:0px;width:1.5rem"></td>',
+    )
+    expect(column.html).toContain('<td style="font-size:0px;line-height:0px;height:2em">')
+    expect(grid.html).toContain('style="font-size:0px;line-height:0px;width:5%" width="5%"')
   })
 
   test('renders Grid as a table with fixed column cells and spacer gaps', async () => {
@@ -335,8 +363,10 @@ describe('email components', () => {
       '<table border="0" cellPadding="0" cellSpacing="0" role="presentation" width="100%"',
     )
     expect(html).toContain('width="50%"')
-    expect(html).toContain('width="16px"')
-    expect(html).toContain('colSpan="3" height="16px"')
+    expect(html).toContain('style="font-size:0px;line-height:0px;width:16px" width="16"')
+    expect(html).toContain(
+      'colSpan="3" height="16" style="font-size:0px;line-height:0px;height:16px"',
+    )
     expect(html).not.toContain('display:grid')
   })
 
