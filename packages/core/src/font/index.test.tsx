@@ -108,4 +108,22 @@ describe('Font', () => {
       ),
     ).toContain(`font-weight: ${fontWeight};`)
   })
+
+  test('names a web font with a string even when it matches a generic family', () => {
+    const css = String(
+      renderFontStyleTag({
+        fallbackFontFamily: 'serif',
+        fontFamily: 'system-ui',
+        webFont: { format: 'woff2', url: 'https://a.test/f.woff2' },
+      }),
+    )
+    expect(css).toContain("@font-face {font-family: 'system-ui';")
+    expect(css).toContain("* { font-family: 'system-ui', serif; }")
+  })
+
+  test('keeps a generic family unquoted without a web font', () => {
+    expect(
+      String(renderFontStyleTag({ fallbackFontFamily: 'serif', fontFamily: 'system-ui' })),
+    ).toContain('* { font-family: system-ui, serif; }')
+  })
 })
