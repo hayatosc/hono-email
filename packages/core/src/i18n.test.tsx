@@ -190,4 +190,18 @@ describe('i18n (LocaleContext, useLocale, createTranslator)', () => {
     expect(t('JA').hello).toBe('exact JA')
     expect(t('constructor').hello).toBe('Hello')
   })
+
+  it('createTranslator drops subtags one at a time before the language', () => {
+    const t = createTranslator({
+      en: { hello: 'Hello' },
+      zh: { hello: '你好' },
+      'zh-Hant': { hello: '妳好' },
+      'pt-BR': { hello: 'Olá' },
+    })
+
+    expect(t('zh-Hant-TW').hello).toBe('妳好')
+    expect(t('zh-Hans-CN').hello).toBe('你好')
+    expect(t('zh-Hant-x-private').hello).toBe('妳好')
+    expect(t('pt_BR').hello).toBe('Olá')
+  })
 })

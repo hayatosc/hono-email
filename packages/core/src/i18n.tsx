@@ -50,9 +50,9 @@ export const useLocale = (): string => useContext(LocaleContext)
 /**
  * Lightweight catalog translator helper with progressive locale fallback.
  *
- * Fallback order for `'pt-BR'`:
- * 1. Exact match (`'pt-BR'`)
- * 2. Language-only subtag (`'pt'`)
+ * Fallback order for `'zh-Hant-TW'`:
+ * 1. Exact match (`'zh-Hant-TW'`)
+ * 2. Shorter prefixes, one subtag at a time (`'zh-Hant'`, then `'zh'`)
  * 3. Default locale (`defaultLocale`, defaults to `'en'`)
  *
  * Keys are matched case-insensitively (`'pt-br'` finds `'pt-BR'`); an exact key wins.
@@ -87,16 +87,16 @@ export function createTranslator<TDict extends Record<string, unknown>>(
       const match = Object.keys(catalogs).find((candidate) => candidate.toLowerCase() === lower)
       return match === undefined ? undefined : catalogs[match]
     }
-    const directMatch = lookup(locale)
-    if (directMatch !== undefined) {
-      return directMatch
-    }
-    const languageOnly = locale.split('-')[0]
-    if (languageOnly !== undefined) {
-      const languageMatch = lookup(languageOnly)
-      if (languageMatch !== undefined) {
-        return languageMatch
+    // RFC 4647 lookup: drop trailing subtags one at a time (`zh-Hant-TW`, `zh-Hant`, `zh`),
+    // also dropping a singleton left at the end. `_` is accepted as in POSIX locales.
+    const subtags = locale.split(/[-_]/)
+    while (subtags.length > 0) {
+      const match = lookup(subtags.join('-'))
+      if (match !== undefined) {
+        return match
       }
+      subtags.pop()
+      if (subtags.at(-1)?.length === 1) subtags.pop()
     }
     const defaultMatch = lookup(defaultLocale)
     if (defaultMatch !== undefined) {
