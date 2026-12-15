@@ -2,7 +2,9 @@ import { transformTextOutsideSkips } from './walk'
 
 const SKIP_TAGS = new Set(['pre', 'code', 'style', 'script', 'textarea'])
 
-const WHITESPACE_RUN_PATTERN = /\s+/g
+// Only ASCII whitespace collapses in HTML; `\s` would also turn U+00A0 (no-break space)
+// and U+3000 (ideographic space) into an ordinary space.
+const WHITESPACE_RUN_PATTERN = /[ \t\n\f\r]+/g
 
 const collapseWhitespace = (text: string): string => text.replace(WHITESPACE_RUN_PATTERN, ' ')
 
