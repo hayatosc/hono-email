@@ -72,23 +72,36 @@ export function prepareClientHtml(clientDir: string, html: string): string {
   const fsPath = clientDir.replace(/\\/g, '/')
   const base = `/@fs${fsPath.startsWith('/') ? '' : '/'}${fsPath}`
 
-  // Preserve HTML comments while replacing real tag attributes so comments
-  // containing the same literal strings are not accidentally rewritten.
-  const comments: string[] = []
-  const withoutComments = html.replace(/<!--[\s\S]*?-->/g, (match) => {
-    comments.push(match)
-    return `__HTML_COMMENT_ID_${comments.length - 1}__`
-  })
+  return rewriteOutsideComments(html, (segment) =>
+    segment
+      .replace(/<link\b[^>]*?\shref=["']\.\/styles\.css["'][^>]*?>/g, (match) =>
+        match.replace('./styles.css', `${base}/styles.css`),
+      )
+      .replace(/<script\b[^>]*?\ssrc=["']\.\/app\.tsx["'][^>]*?>/g, (match) =>
+        match.replace('./app.tsx', `${base}/app.tsx`),
+      ),
+  )
+}
 
-  const replaced = withoutComments
-    .replace(/<link\b[^>]*?\shref=["']\.\/styles\.css["'][^>]*?>/g, (match) =>
-      match.replace('./styles.css', `${base}/styles.css`),
-    )
-    .replace(/<script\b[^>]*?\ssrc=["']\.\/app\.tsx["'][^>]*?>/g, (match) =>
-      match.replace('./app.tsx', `${base}/app.tsx`),
-    )
-
-  return replaced.replace(/__HTML_COMMENT_ID_(\d+)__/g, (_, index) => comments[Number(index)] ?? '')
+// Comments are copied unchanged, so a commented-out tag with the same attribute is not
+// rewritten. They are found by string search; `<!-->` and an unterminated `<!--` end where
+// the HTML parser ends them.
+const rewriteOutsideComments = (html: string, rewrite: (segment: string) => string): string => {
+  let output = ''
+  let cursor = 0
+  while (cursor < html.length) {
+    const open = html.indexOf('<!--', cursor)
+    if (open < 0) {
+      output += rewrite(html.slice(cursor))
+      break
+    }
+    output += rewrite(html.slice(cursor, open))
+    const close = html.indexOf('-->', open + 2)
+    const end = close < 0 ? html.length : close + 3
+    output += html.slice(open, end)
+    cursor = end
+  }
+  return output
 }
 
 const STATIC_MIME: Record<string, string> = {

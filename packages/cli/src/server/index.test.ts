@@ -231,6 +231,16 @@ describe('prepareClientHtml', () => {
     expect(result).toContain('href="/@fs/C:/Users/test/client/styles.css"')
   })
 
+  test('keeps placeholder-like text and handles short and unterminated comments', () => {
+    const html =
+      '<p>__HTML_COMMENT_ID_0__</p><!--><link href="./styles.css" rel="stylesheet"><!-- <script src="./app.tsx">'
+    const result = prepareClientHtml('/client/dir', html)
+
+    expect(result).toBe(
+      '<p>__HTML_COMMENT_ID_0__</p><!--><link href="/@fs/client/dir/styles.css" rel="stylesheet"><!-- <script src="./app.tsx">',
+    )
+  })
+
   test('does not replace occurrences inside HTML comments or data attributes', () => {
     const html = `
       <!-- <link href="./styles.css" rel="stylesheet"> -->
