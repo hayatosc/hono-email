@@ -142,3 +142,45 @@ describe('EmailMessage.unsubscribe on adapter.send()', () => {
     expect(raw).not.toContain(LIST_UNSUBSCRIBE)
   })
 })
+
+describe('non-ASCII unsubscribe targets', () => {
+  const headerLine = (unsubscribe: EmailMessage['unsubscribe']): string => {
+    const { raw } = buildRawEmailMessage({ ...message, unsubscribe, messageId: '<m@example.com>' })
+    const lines = raw.slice(0, raw.indexOf('\r\n\r\n')).split('\r\n')
+    const start = lines.findIndex((line) => line.startsWith('List-Unsubscribe:'))
+    let value = lines[start] ?? ''
+    for (let index = start + 1; /^[ \t]/.test(lines[index] ?? ''); index += 1) {
+      value += lines[index]
+    }
+    return value
+  }
+
+  test.each([
+    [
+      { url: 'https://bücher.example/u?t=1' },
+      'List-Unsubscribe: <https://xn--bcher-kva.example/u?t=1>',
+    ],
+    [
+      { url: 'https://example.com/ü?t=ä' },
+      'List-Unsubscribe: <https://example.com/%C3%BC?t=%C3%A4>',
+    ],
+    [
+      { url: 'https://example.com/u', email: 'unsub@bücher.example' },
+      'List-Unsubscribe: <mailto:unsub@xn--bcher-kva.example>, <https://example.com/u>',
+    ],
+    [
+      { url: 'https://example.com/u', email: 'désabonner@example.com' },
+      'List-Unsubscribe: <mailto:d%C3%A9sabonner@example.com>, <https://example.com/u>',
+    ],
+  ])('writes %p as ASCII URLs, not an encoded-word', (unsubscribe, expected) => {
+    const line = headerLine(unsubscribe)
+    expect(line).toBe(expected)
+    expect(line).not.toContain('=?UTF-8?')
+  })
+
+  test('keeps ASCII URLs exactly as given', () => {
+    expect(headerLine({ url: 'https://example.com' })).toBe(
+      'List-Unsubscribe: <https://example.com>',
+    )
+  })
+})

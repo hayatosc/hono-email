@@ -559,6 +559,18 @@ export const mergeEmailHeaders = (
  * @param unsubscribe - Unsubscribe URL and optional mailto address.
  * @returns Headers containing `List-Unsubscribe` and `List-Unsubscribe-Post`.
  */
+// List-Unsubscribe holds URLs, not text: a non-ASCII URL would be sent as an encoded-word,
+// which mail clients cannot read, so one-click unsubscribe would stop working. Non-ASCII
+// URLs are written in their ASCII form (punycode host, percent-encoded path and query).
+const toAsciiUrl = (value: string): string => {
+  if (!/[^\x20-\x7e]/.test(value)) return value
+  try {
+    return new URL(value).href
+  } catch {
+    throw new EmailValidationError(`[hono-email] unsubscribe URL is not a valid URL: "${value}"`)
+  }
+}
+
 export const formatUnsubscribeHeaders = (
   unsubscribe: EmailUnsubscribeOptions,
 ): Record<string, string> => {
@@ -602,9 +614,10 @@ export const formatUnsubscribeHeaders = (
     }
   }
 
+  const url = toAsciiUrl(unsubscribe.url.trim())
   const listUnsubscribe = unsubscribe.email
-    ? `<mailto:${unsubscribe.email.trim()}>, <${unsubscribe.url.trim()}>`
-    : `<${unsubscribe.url.trim()}>`
+    ? `<${toAsciiUrl(`mailto:${normalizeAddressDomain(unsubscribe.email.trim())}`)}>, <${url}>`
+    : `<${url}>`
 
   return {
     'List-Unsubscribe': listUnsubscribe,
