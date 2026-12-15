@@ -83,7 +83,8 @@ const normalizeFontStyle = (fontStyle: FontStyle): FontStyle => {
 
 const normalizeFontWeight = (fontWeight: FontWeight): string => {
   if (typeof fontWeight === 'number') {
-    if (!Number.isFinite(fontWeight)) {
+    // CSS drops a font-weight outside 1–1000, which silently turns the face into `normal`.
+    if (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000) {
       throw new Error('Invalid Font fontWeight.')
     }
 
