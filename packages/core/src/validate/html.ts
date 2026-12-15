@@ -179,6 +179,25 @@ const detectImageFormats = (src: string | undefined, srcset: string | undefined)
   return formats
 }
 
+// Attributes whose value the client fetches as a resource, checked like `src`.
+const RESOURCE_URL_ATTRIBUTES = ['src', 'background'] as const
+
+// Candidate URLs run to the next whitespace, so commas inside data URLs stay part of them.
+const splitSrcset = (srcset: string): string[] => {
+  const urls: string[] = []
+  let index = 0
+  while (index < srcset.length) {
+    while (index < srcset.length && /[\s,]/.test(srcset[index] ?? '')) index += 1
+    const start = index
+    while (index < srcset.length && !/\s/.test(srcset[index] ?? '')) index += 1
+    const url = srcset.slice(start, index).replace(/,+$/, '')
+    if (url !== '') urls.push(url)
+    if (srcset.slice(start, index).endsWith(',')) continue
+    while (index < srcset.length && srcset[index] !== ',') index += 1
+  }
+  return urls
+}
+
 const validateUnsafeAttributes = (
   openingTags: OpeningTag[],
   warnings: Set<string>,
@@ -232,16 +251,26 @@ const validateUnsafeAttributes = (
 
     const src = tag.attributes.get('src')
     const srcset = tag.attributes.get('srcset')
-    if (src !== undefined) {
-      const scheme = getUrlScheme(src)
+    const resourceUrls: [string, string][] = []
+    for (const attributeName of RESOURCE_URL_ATTRIBUTES) {
+      const value = tag.attributes.get(attributeName)
+      if (value !== undefined) resourceUrls.push([attributeName, value])
+    }
+    if (srcset !== undefined) {
+      for (const url of splitSrcset(decodeHtmlAttributeValue(srcset))) {
+        resourceUrls.push(['srcset', url])
+      }
+    }
+    for (const [attributeName, url] of resourceUrls) {
+      const scheme = getUrlScheme(url)
       if (scheme !== undefined && DANGEROUS_URL_SCHEMES.has(scheme)) {
-        if (tag.name === 'img' && scheme === 'data') {
+        if (scheme === 'data' && (tag.name === 'img' || attributeName === 'background')) {
           warnings.add(
             'Base64 image data URLs have inconsistent support in email clients. Prefer hosted image URLs or cid: inline attachments.',
           )
         } else {
           throw new Error(
-            `The ${tag.name} src uses the unsafe '${scheme}:' URL scheme. Use http, https, cid, or a relative URL instead.`,
+            `The ${tag.name} ${attributeName} uses the unsafe '${scheme}:' URL scheme. Use http, https, cid, or a relative URL instead.`,
           )
         }
       }

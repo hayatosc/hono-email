@@ -886,3 +886,48 @@ describe('validateHtml performance', () => {
     expect(performance.now() - started).toBeLessThan(500)
   })
 })
+
+describe('resource URL attributes', () => {
+  test.each([
+    [
+      '<img alt="" src="https://a.test/x.png" srcset="file:///x.png 2x">',
+      "img srcset uses the unsafe 'file:'",
+    ],
+    [
+      '<img alt="" src="https://a.test/x.png" srcset="https://a.test/1.png 1x, java&#x73;cript:alert(1) 2x">',
+      "img srcset uses the unsafe 'javascript:'",
+    ],
+    [
+      '<table><tr><td background="javascript:alert(1)">x</td></tr></table>',
+      "td background uses the unsafe 'javascript:'",
+    ],
+    [
+      '<table><tr><td background="file:///x.png">x</td></tr></table>',
+      "td background uses the unsafe 'file:'",
+    ],
+  ])('rejects unsafe schemes in %s', (html, message) => {
+    expect(() => validateHtml(html)).toThrow(message)
+  })
+
+  test('warns about data URLs in srcset and background like an img src', () => {
+    const base64 = 'Base64 image data URLs have inconsistent support'
+    expect(
+      validateHtml(
+        '<img alt="" src="https://a.test/x.png" srcset="data:image/png;base64,AAAA 2x">',
+      ).some((w) => w.startsWith(base64)),
+    ).toBe(true)
+    expect(
+      validateHtml(
+        '<table><tr><td background="data:image/png;base64,AAAA">x</td></tr></table>',
+      ).some((w) => w.startsWith(base64)),
+    ).toBe(true)
+  })
+
+  test('accepts hosted srcset candidates and cid backgrounds', () => {
+    expect(() =>
+      validateHtml(
+        '<img alt="" src="https://a.test/x.png" srcset="https://a.test/1.png 1x,https://a.test/2.png 2x"><table><tr><td background="cid:bg">x</td></tr></table>',
+      ),
+    ).not.toThrow()
+  })
+})
