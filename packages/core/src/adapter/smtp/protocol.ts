@@ -38,6 +38,8 @@ export type SmtpSendOptions = {
   recipients: string[]
   rawMessage: string
   recipientRejectionPolicy?: SmtpRecipientRejectionPolicy
+  /** Called just before the message body is written; from then on the server may accept it. */
+  onBodyWrite?: () => void
 }
 
 export type SmtpSendResult = {
@@ -56,6 +58,8 @@ export type SmtpSession = {
   close(): Promise<void>
   destroy(): Promise<void>
   send(options: SmtpSendOptions): Promise<SmtpSendResult>
+  /** False once the socket has closed, for example after a server idle timeout. */
+  isOpen?(): boolean
 }
 
 const MAX_SMTP_RESPONSE_BUFFER_OCTETS = 4096
@@ -81,14 +85,9 @@ export class SmtpCommandError extends Error {
   readonly response: string
   readonly permanent: boolean
 
-  constructor(
-    command: string,
-    response: SmtpCommandResponse,
-    describedCommand?: string,
-    customMessage?: string,
-  ) {
+  constructor(command: string, response: SmtpCommandResponse, customMessage?: string) {
     const text = responseText(response)
-    super(customMessage ?? `Unexpected SMTP response to ${describedCommand ?? command}: ${text}`)
+    super(customMessage ?? `Unexpected SMTP response to ${command}: ${text}`)
     this.name = 'SmtpCommandError'
     this.code = response.code
     this.command = command
@@ -186,16 +185,55 @@ class SmtpProtocolClient {
   #buffer = ''
   #bufferOctets = 0
 
+  #socketClosed = false
+  #idleRead: ReturnType<ReadableStreamDefaultReader<Uint8Array>['read']> | undefined
+  #idle = false
+
   constructor(socket: SmtpSocket, responseTimeout: number | undefined) {
     this.#socket = socket
     this.#responseTimeout = responseTimeout
     this.#reader = socket.readable.getReader()
     this.#writer = socket.writable.getWriter()
+    this.#watchClosed(socket)
+  }
+
+  get socketClosed(): boolean {
+    return this.#socketClosed
+  }
+
+  #watchClosed(socket: SmtpSocket): void {
+    const markClosed = () => {
+      if (this.#socket === socket) this.#socketClosed = true
+    }
+    socket.closed?.then(markClosed, markClosed)
+  }
+
+  /**
+   * Keeps one read pending between transactions. A server only writes unprompted when it
+   * is shutting the connection down (421, then EOF), so any result marks the socket closed.
+   * This also covers connectors whose socket has no `closed` promise, such as Deno's.
+   */
+  watchIdle(): void {
+    if (this.#idleRead !== undefined || this.#socketClosed) return
+    const read = this.#reader.read()
+    this.#idleRead = read
+    this.#idle = true
+    const markClosed = () => {
+      // A reply can arrive before readLine() takes over the read, so only input that
+      // settles before the next command is written counts.
+      if (this.#idle && this.#idleRead === read) this.#socketClosed = true
+    }
+    read.then(markClosed, markClosed)
   }
 
   async close(): Promise<void> {
-    this.#reader.releaseLock()
-    this.#writer.releaseLock()
+    try {
+      this.#reader.releaseLock()
+      this.#writer.releaseLock()
+    } catch (error) {
+      // Older streams implementations refuse to release a reader with a pending read.
+      console.debug('SMTP stream lock release failed:', error)
+    }
     await this.#socket.close?.()
   }
 
@@ -206,10 +244,25 @@ class SmtpProtocolClient {
 
     this.#reader.releaseLock()
     this.#writer.releaseLock()
-    this.#socket = await this.#socket.startTls()
-    await this.#socket.opened
+    const upgrade = Promise.resolve(this.#socket.startTls()).then(async (upgraded) => {
+      await upgraded.opened
+      return upgraded
+    })
+    try {
+      this.#socket = await withTimeout(upgrade, this.#responseTimeout, 'SMTP STARTTLS handshake')
+    } catch (error) {
+      // A handshake that finishes after the timeout yields a socket nothing else will close.
+      upgrade.then(
+        async (late) => {
+          await late.close?.()
+        },
+        () => undefined,
+      )
+      throw error
+    }
     this.#reader = this.#socket.readable.getReader()
     this.#writer = this.#socket.writable.getWriter()
+    this.#watchClosed(this.#socket)
     this.#buffer = ''
     this.#bufferOctets = 0
   }
@@ -225,7 +278,8 @@ class SmtpProtocolClient {
       const line = await this.readLine()
       lines.push(line)
 
-      if (/^\d{3} /.test(line)) {
+      // RFC 5321 4.2: the text after the final reply code is optional.
+      if (/^\d{3}(?: |$)/.test(line)) {
         return {
           code: Number.parseInt(line.slice(0, 3), 10),
           lines,
@@ -239,6 +293,7 @@ class SmtpProtocolClient {
   }
 
   async sendRaw(value: string): Promise<void> {
+    this.#idle = false
     await withTimeout(
       this.#writer.write(this.#encoder.encode(value)),
       this.#responseTimeout,
@@ -262,7 +317,7 @@ class SmtpProtocolClient {
     await this.sendRaw(`${command}${CRLF}`)
     const response = await this.readResponse()
     if (!isExpectedCode(response, expectedCodes)) {
-      throw new SmtpCommandError(command, response, this.describeCommandForError(command))
+      throw new SmtpCommandError(this.describeCommandForError(command), response)
     }
 
     return response
@@ -287,13 +342,18 @@ class SmtpProtocolClient {
         throw new SmtpResponseBufferLimitError()
       }
 
-      const chunk = await this.#reader.read()
+      const pending = this.#idleRead
+      this.#idleRead = undefined
+      const chunk = await (pending ?? this.#reader.read())
       if (chunk.done) {
         throw new Error('SMTP connection closed before a complete response was received.')
       }
 
-      this.#buffer += this.#decoder.decode(chunk.value, { stream: true })
-      this.#bufferOctets += chunk.value.byteLength
+      const text = this.#decoder.decode(chunk.value, { stream: true })
+      this.#buffer += text
+      // Count the decoded text, as removal does: invalid bytes become U+FFFD (3 octets),
+      // so counting received bytes here would let the counter drift below the real size.
+      this.#bufferOctets += this.#encoder.encode(text).byteLength
     }
   }
 }
@@ -365,6 +425,15 @@ const parseEhloCapabilities = (response: SmtpCommandResponse): SmtpCapabilities 
   return { authMechanisms, extensions }
 }
 
+// Without an explicit type, use LOGIN when the server offers it but not PLAIN (for example
+// Microsoft 365); both send the same credentials over the same connection.
+const resolveDefaultAuth = (capabilities: SmtpCapabilities, auth: SmtpAuth): SmtpAuth =>
+  auth.type === undefined &&
+  !capabilities.authMechanisms.has('PLAIN') &&
+  capabilities.authMechanisms.has('LOGIN')
+    ? { type: 'login', username: auth.username, password: auth.password }
+    : auth
+
 const assertAuthCapability = (capabilities: SmtpCapabilities, auth: SmtpAuth): void => {
   const mechanism = auth.type === 'xoauth2' ? 'XOAUTH2' : auth.type === 'login' ? 'LOGIN' : 'PLAIN'
   if (!capabilities.authMechanisms.has(mechanism)) {
@@ -411,6 +480,7 @@ class ReusableSmtpSession implements SmtpSession {
   constructor(client: SmtpProtocolClient, capabilities?: SmtpCapabilities) {
     this.#client = client
     this.#capabilities = capabilities
+    client.watchIdle()
   }
 
   async close(): Promise<void> {
@@ -438,11 +508,23 @@ class ReusableSmtpSession implements SmtpSession {
     await this.#client.close()
   }
 
+  isOpen(): boolean {
+    return !this.#closed && !this.#client.socketClosed
+  }
+
   async send(options: SmtpSendOptions): Promise<SmtpSendResult> {
     if (this.#closed) {
       throw new Error('SMTP session is closed.')
     }
 
+    try {
+      return await this.#send(options)
+    } finally {
+      if (!this.#closed) this.#client.watchIdle()
+    }
+  }
+
+  async #send(options: SmtpSendOptions): Promise<SmtpSendResult> {
     const hasNonAsciiSender = hasNonAscii(options.mailFrom)
     const hasNonAsciiRecipients = options.recipients.some(hasNonAscii)
     const requiresSmtpUtf8 = hasNonAsciiSender || hasNonAsciiRecipients
@@ -462,7 +544,13 @@ class ReusableSmtpSession implements SmtpSession {
       throw error
     }
 
-    const mailFromParam = requiresSmtpUtf8 ? ' SMTPUTF8' : ''
+    // Header addresses such as an internationalized To also need SMTPUTF8 (RFC 6531). They
+    // only add the parameter when offered; a server without it got such messages before.
+    const headerEnd = options.rawMessage.search(/\r?\n\r?\n/)
+    const headersNeedSmtpUtf8 =
+      this.#capabilities?.extensions.has('SMTPUTF8') === true &&
+      hasNonAscii(headerEnd >= 0 ? options.rawMessage.slice(0, headerEnd) : options.rawMessage)
+    const mailFromParam = requiresSmtpUtf8 || headersNeedSmtpUtf8 ? ' SMTPUTF8' : ''
     await this.#client.command(`MAIL FROM:<${options.mailFrom}>${mailFromParam}`, [250])
 
     const recipients = await sendRecipients(this.#client, options.recipients)
@@ -499,6 +587,7 @@ class ReusableSmtpSession implements SmtpSession {
     const dataTerminator = rawMessage.endsWith(CRLF) ? `.${CRLF}` : `${CRLF}.${CRLF}`
     let dataResponse: SmtpCommandResponse
     try {
+      options.onBodyWrite?.()
       await this.#client.sendRaw(`${rawMessage}${dataTerminator}`)
       dataResponse = await this.#client.readResponse()
     } catch (error) {
@@ -531,7 +620,6 @@ export const openSmtpSession = async (
       throw new SmtpCommandError(
         'GREETING',
         greeting,
-        'greeting',
         `Unexpected SMTP greeting: ${responseText(greeting)}`,
       )
     }
@@ -553,8 +641,9 @@ export const openSmtpSession = async (
     }
 
     if (options.auth !== undefined) {
-      assertAuthCapability(capabilities, options.auth)
-      await authenticate(client, options.auth)
+      const auth = resolveDefaultAuth(capabilities, options.auth)
+      assertAuthCapability(capabilities, auth)
+      await authenticate(client, auth)
     }
 
     return new ReusableSmtpSession(client, capabilities)

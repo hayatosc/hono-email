@@ -62,11 +62,14 @@ bunx hono-email preview --dir ./emails
 
 ### Options
 
-| Option                | Description                                                                                     |
-| --------------------- | ----------------------------------------------------------------------------------------------- |
-| `-d, --dir <path>`    | The directory to search for email templates recursively. Defaults to `./emails`.                |
-| `-p, --port <port>`   | The port to run the server on. Defaults to `3000`.                                              |
-| `--static-dir <path>` | Serve local static assets at `/static/*` (defaults to `<dir>/static`; pass `false` to disable). |
+| Option                | Description                                                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-d, --dir <path>`    | The directory to search for email templates recursively. Defaults to `./emails`. Every `.tsx` and `.jsx` file is a template, except `*.test.*`, `*.spec.*` and `*.stories.*` files, hidden files, and folders such as `node_modules` and `dist`. |
+| `-p, --port <port>`   | The port to run the server on. Defaults to `3000`.                                                                                                                                                                                               |
+| `--host <host>`       | The host to bind. Defaults to `127.0.0.1`.                                                                                                                                                                                                       |
+| `-f, --file <path>`   | A Vite config file to load. By default none is loaded.                                                                                                                                                                                           |
+| `--tailwind <mode>`   | Email Tailwind integration: `on`, `off`, or `auto` (the default).                                                                                                                                                                                |
+| `--static-dir <path>` | Serve local static assets at `/static/*` (defaults to `<dir>/static`; pass `false` to disable).                                                                                                                                                  |
 
 ## Preview UI controls
 
@@ -82,20 +85,20 @@ The preview toolbar includes built-in inspection tools for each rendered templat
 To enable structured props editing in the preview UI, export a `previewProps` configuration object alongside your default-exported email template component.
 
 ```tsx
-import type { PreviewPropsConfig } from '@hono-email/cli'
+import { definePreviewProps } from '@hono-email/cli'
 import { Html, Body, Container, Heading, Text } from 'hono-email'
-
-export const previewProps = {
-  name: { type: 'string', default: 'Taro' },
-  appName: { type: 'string', default: 'Acme' },
-  trialDays: { type: 'number', default: 14 },
-} satisfies PreviewPropsConfig
 
 type WelcomeEmailProps = {
   name: string
   appName: string
   trialDays: number
 }
+
+export const previewProps = definePreviewProps<WelcomeEmailProps>()({
+  name: { type: 'string', default: 'Taro' },
+  appName: { type: 'string', default: 'Acme' },
+  trialDays: { type: 'number', default: 14 },
+})
 
 export default function WelcomeEmail({ name, appName, trialDays }: WelcomeEmailProps) {
   return (
@@ -113,7 +116,9 @@ export default function WelcomeEmail({ name, appName, trialDays }: WelcomeEmailP
 }
 ```
 
-Supported field types include `string`, `number`, `boolean`, `select`, and `array`. See the [API Reference](#interactive-props-schema) for the full schema definition.
+Supported field types include `string`, `number`, `boolean`, `select`, and `array`. `definePreviewProps<Props>()` checks field names, types, defaults and select options against `Props` and returns the object unchanged; a plain object with `satisfies PreviewPropsConfig` also works.
+
+The schema can also be set on the component itself (`WelcomeEmail.previewProps = { ... }`); this is how a template that only has a named export is found. A module-level `previewProps` export takes precedence.
 
 ### Array prop example
 

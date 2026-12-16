@@ -1,3 +1,4 @@
+import type { EmailUnsubscribeOptions } from '../email'
 import {
   encodeAttachmentContentBase64,
   type ResolvedEmailAttachment,
@@ -24,6 +25,7 @@ const PROTECTED_CUSTOM_HEADERS = new Set(
   [
     'Bcc',
     'Cc',
+    'Content-Transfer-Encoding',
     'Content-Type',
     'Date',
     'DKIM-Signature',
@@ -80,7 +82,12 @@ const wrapBase64 = (value: string): string => {
 const encodeBase64Text = (value: string): string =>
   wrapBase64(bytesToBase64(new TextEncoder().encode(normalizeLineEndings(value))))
 
-const requiresEncodedWord = (value: string): boolean => /[^\x20-\x7e]/.test(value)
+// RFC 2047 encoded-word (charset ? encoding ? text). An ASCII value containing one would be
+// decoded by the recipient's client, so it must be encoded too to arrive unchanged.
+const ENCODED_WORD_SHAPE = /=\?[^?\s]+\?[BbQq]\?[^?\s]*\?=/
+
+const requiresEncodedWord = (value: string): boolean =>
+  /[^\x20-\x7e]/.test(value) || ENCODED_WORD_SHAPE.test(value)
 
 const encodeHeaderValue = (value: string, fieldName: string): string => {
   const safeValue = ensureSafeHeaderValue(value, fieldName)
@@ -268,6 +275,21 @@ export const addressToPath = (address: EmailAddress): string => {
   return normalizeAddressDomain(parsed.address)
 }
 
+/**
+ * Like `addressToPath`, but keeps an unparseable address as written so receipts and
+ * telemetry can still name it. Returns `''` when no address text exists.
+ */
+export const addressToPathOrRaw = (address: EmailAddress): string => {
+  try {
+    return addressToPath(address)
+  } catch {
+    if (typeof address === 'string') return address
+    return typeof address === 'object' && address !== null && typeof address.address === 'string'
+      ? address.address
+      : ''
+  }
+}
+
 export const toAddressList = (
   addresses: EmailAddress | EmailAddress[] | undefined,
 ): EmailAddress[] => {
@@ -367,12 +389,23 @@ export const deriveDeterministicId = (idempotencyKey: string): string => {
  * @returns Angle-bracketed Message-ID string.
  * @throws If `messageId` or `idempotencyKey` contains line breaks.
  */
+const normalizeMessageId = (messageId: string): string => {
+  const trimmed = messageId.trim()
+  const bare = trimmed.startsWith('<') && trimmed.endsWith('>') ? trimmed.slice(1, -1) : trimmed
+  if (!/^[^\s<>@]+@[^\s<>@]+$/.test(bare)) {
+    throw new EmailValidationError(
+      `messageId must have the form <id@domain> (RFC 5322 msg-id): "${messageId}"`,
+    )
+  }
+  return `<${bare}>`
+}
+
 export const resolveMessageId = (message: EmailMessage): string => {
   if (message.idempotencyKey !== undefined) {
     ensureSafeHeaderValue(message.idempotencyKey, 'idempotencyKey')
   }
   if (message.messageId !== undefined) {
-    return ensureSafeHeaderValue(message.messageId, 'messageId')
+    return normalizeMessageId(ensureSafeHeaderValue(message.messageId, 'messageId'))
   }
   const domain = getMessageIdDomain(message.from)
   if (message.idempotencyKey !== undefined && message.idempotencyKey !== '') {
@@ -477,6 +510,135 @@ const appendFoldedHeaderSegment = (
 const appendHeader = (lines: string[], name: string, value: string): void => {
   appendFoldedHeaderSegment(lines, `${name}: `, value, name)
 }
+
+function containsControlOrNewline(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code < 32 || code === 127) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Merges header maps left to right. Header names are case-insensitive, so a later map replaces
+ * an earlier entry even when the casing differs (the later spelling wins).
+ *
+ * @param headerMaps - Header maps in increasing order of precedence.
+ * @returns Merged headers, or `undefined` when no map was provided.
+ */
+export const mergeEmailHeaders = (
+  ...headerMaps: (EmailHeaders | undefined)[]
+): EmailHeaders | undefined => {
+  let merged: EmailHeaders | undefined
+  for (const map of headerMaps) {
+    if (map === undefined) {
+      continue
+    }
+    merged ??= {}
+    for (const [name, value] of Object.entries(map)) {
+      const lowerName = name.toLowerCase()
+      for (const existing of Object.keys(merged)) {
+        if (existing.toLowerCase() === lowerName) {
+          delete merged[existing]
+        }
+      }
+      merged[name] = value
+    }
+  }
+  return merged
+}
+
+/**
+ * Formats RFC 8058 and RFC 2369 compliant List-Unsubscribe headers.
+ *
+ * Validates `url` and optional `email` to reject control characters, newlines (CRLF header injection),
+ * and invalid formats.
+ *
+ * @param unsubscribe - Unsubscribe URL and optional mailto address.
+ * @returns Headers containing `List-Unsubscribe` and `List-Unsubscribe-Post`.
+ */
+// List-Unsubscribe holds URLs, not text: a non-ASCII URL would be sent as an encoded-word,
+// which mail clients cannot read, so one-click unsubscribe would stop working. Non-ASCII
+// URLs are written in their ASCII form (punycode host, percent-encoded path and query).
+const toAsciiUrl = (value: string): string => {
+  if (!/[^\x20-\x7e]/.test(value)) return value
+  try {
+    return new URL(value).href
+  } catch {
+    throw new EmailValidationError(`[hono-email] unsubscribe URL is not a valid URL: "${value}"`)
+  }
+}
+
+export const formatUnsubscribeHeaders = (
+  unsubscribe: EmailUnsubscribeOptions,
+): Record<string, string> => {
+  if (typeof unsubscribe.url !== 'string' || unsubscribe.url.trim() === '') {
+    throw new EmailValidationError('[hono-email] unsubscribe.url must be a non-empty string.')
+  }
+  if (
+    containsControlOrNewline(unsubscribe.url) ||
+    unsubscribe.url.includes('<') ||
+    unsubscribe.url.includes('>')
+  ) {
+    throw new EmailValidationError(
+      '[hono-email] unsubscribe.url must not contain control characters, newlines, or angle brackets (<, >).',
+    )
+  }
+  if (!/^https?:\/\//i.test(unsubscribe.url)) {
+    throw new EmailValidationError(
+      `[hono-email] unsubscribe.url must use http:// or https:// protocol: "${unsubscribe.url}"`,
+    )
+  }
+
+  if (unsubscribe.email !== undefined) {
+    if (typeof unsubscribe.email !== 'string' || unsubscribe.email.trim() === '') {
+      throw new EmailValidationError(
+        '[hono-email] unsubscribe.email must be a non-empty string when provided.',
+      )
+    }
+    if (
+      containsControlOrNewline(unsubscribe.email) ||
+      unsubscribe.email.includes('<') ||
+      unsubscribe.email.includes('>')
+    ) {
+      throw new EmailValidationError(
+        '[hono-email] unsubscribe.email must not contain control characters, newlines, or angle brackets (<, >).',
+      )
+    }
+    if (!unsubscribe.email.includes('@')) {
+      throw new EmailValidationError(
+        `[hono-email] unsubscribe.email must be a valid email address: "${unsubscribe.email}"`,
+      )
+    }
+  }
+
+  const url = toAsciiUrl(unsubscribe.url.trim())
+  const listUnsubscribe = unsubscribe.email
+    ? `<${toAsciiUrl(`mailto:${normalizeAddressDomain(unsubscribe.email.trim())}`)}>, <${url}>`
+    : `<${url}>`
+
+  return {
+    'List-Unsubscribe': listUnsubscribe,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  }
+}
+
+/**
+ * Returns the headers an adapter sends: `List-Unsubscribe` headers built from
+ * `message.unsubscribe`, overridden by `message.headers`.
+ *
+ * @param message - Message to read headers from.
+ * @returns Headers to send, or `undefined` when there are none.
+ * @throws If `message.unsubscribe` is invalid.
+ */
+export const resolveMessageHeaders = (
+  message: Pick<EmailMessage, 'headers' | 'unsubscribe'>,
+): EmailHeaders | undefined =>
+  message.unsubscribe === undefined
+    ? message.headers
+    : mergeEmailHeaders(formatUnsubscribeHeaders(message.unsubscribe), message.headers)
 
 export const validateEmailHeaders = (headers: EmailHeaders | undefined): void => {
   if (headers === undefined) {
@@ -724,10 +886,14 @@ const buildRawEmailMessageWithAttachments = (
   }
 
   appendHeader(headers, 'Subject', encodeHeaderValue(message.subject, 'subject'))
-  appendHeader(headers, 'Date', (message.date ?? new Date()).toUTCString())
+  const date = message.date ?? new Date()
+  if (Number.isNaN(date.getTime())) {
+    throw new EmailValidationError('Email date must be a valid Date.')
+  }
+  appendHeader(headers, 'Date', date.toUTCString())
   appendHeader(headers, 'Message-ID', messageId)
   appendHeader(headers, 'MIME-Version', '1.0')
-  appendCustomHeaders(headers, message.headers)
+  appendCustomHeaders(headers, resolveMessageHeaders(message))
 
   const body: string[] = []
   if (attachments.length === 0) {
@@ -739,7 +905,11 @@ const buildRawEmailMessageWithAttachments = (
     appendAlternativeParts(body, alternativeBoundary, message)
   } else if (regularAttachments.length === 0 && inlineAttachments.length > 0) {
     const relatedBoundary = buildBoundary()
-    appendHeader(headers, 'Content-Type', `multipart/related; boundary="${relatedBoundary}"`)
+    appendHeader(
+      headers,
+      'Content-Type',
+      `multipart/related; type="multipart/alternative"; boundary="${relatedBoundary}"`,
+    )
     body.push(`--${relatedBoundary}`)
     appendHeader(body, 'Content-Type', `multipart/alternative; boundary="${alternativeBoundary}"`)
     body.push('')
@@ -755,7 +925,11 @@ const buildRawEmailMessageWithAttachments = (
 
     if (inlineAttachments.length > 0) {
       const relatedBoundary = buildBoundary()
-      appendHeader(body, 'Content-Type', `multipart/related; boundary="${relatedBoundary}"`)
+      appendHeader(
+        body,
+        'Content-Type',
+        `multipart/related; type="multipart/alternative"; boundary="${relatedBoundary}"`,
+      )
       body.push('', `--${relatedBoundary}`)
       appendHeader(body, 'Content-Type', `multipart/alternative; boundary="${alternativeBoundary}"`)
       body.push('')

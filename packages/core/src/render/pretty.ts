@@ -1,4 +1,4 @@
-import { tokenizeHtml, type HtmlTagToken } from '../html-tokenizer'
+import { tokenizeHtml, type HtmlTagToken, type HtmlToken } from '../html-tokenizer'
 import { transformHtmlOutsideSkips } from '../transform/walk'
 
 const SKIP_TAGS = new Set(['pre', 'code', 'style', 'script', 'textarea'])
@@ -20,6 +20,50 @@ const VOID_TAGS = new Set([
   'track',
   'wbr',
 ])
+
+// A line break between two inline elements renders as a space, so lines only break where
+// a block-level tag is on one side.
+const INLINE_TAGS = new Set([
+  'a',
+  'abbr',
+  'b',
+  'bdi',
+  'bdo',
+  'big',
+  'br',
+  'cite',
+  'code',
+  'del',
+  'dfn',
+  'em',
+  'font',
+  'i',
+  'img',
+  'ins',
+  'kbd',
+  'mark',
+  'q',
+  's',
+  'samp',
+  'small',
+  'span',
+  'strike',
+  'strong',
+  'sub',
+  'sup',
+  'time',
+  'tt',
+  'u',
+  'var',
+  'wbr',
+])
+
+// Only ASCII whitespace is insignificant; `trim()` would also drop U+00A0, which keeps
+// spacer cells from collapsing.
+const ASCII_WHITESPACE_EDGES_PATTERN = /^[ \t\n\f\r]+|[ \t\n\f\r]+$/g
+
+const isBlockTag = (token: HtmlToken | undefined): boolean =>
+  token?.type === 'tag' && !INLINE_TAGS.has(token.name)
 
 const protectSkippedContent = (
   html: string,
@@ -54,7 +98,7 @@ const linesFromHtml = (html: string): string[] => {
   let current = ''
 
   const flush = () => {
-    const trimmed = current.trim()
+    const trimmed = current.replace(ASCII_WHITESPACE_EDGES_PATTERN, '')
     if (trimmed !== '') lines.push(trimmed)
     current = ''
   }
@@ -75,7 +119,14 @@ const linesFromHtml = (html: string): string[] => {
 
     current += token.raw
     const next = tokens[index + 1]
-    if (next && next.type !== 'text' && next.start === token.end) flush()
+    if (
+      next &&
+      next.type !== 'text' &&
+      next.start === token.end &&
+      (isBlockTag(token) || isBlockTag(next))
+    ) {
+      flush()
+    }
   }
 
   flush()

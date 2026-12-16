@@ -1,5 +1,5 @@
 import type { EmailAddress, EmailAttachmentLimits, EmailSendOptions } from '../index'
-import { assertValidEmailAddress } from '../message'
+import { addressToPath, assertValidEmailAddress } from '../message'
 import type { RequestRetryOptions } from '../utils'
 
 /**
@@ -248,7 +248,7 @@ export const asCloudflareEmailRecipientField = (
 ): CloudflareEmailRecipientField | undefined => {
   const paths = addresses.map((address) => {
     assertValidEmailAddress(address)
-    return typeof address === 'string' ? address : address.address
+    return addressToPath(address)
   })
   if (paths.length === 0) {
     return undefined

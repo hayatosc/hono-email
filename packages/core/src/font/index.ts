@@ -83,7 +83,8 @@ const normalizeFontStyle = (fontStyle: FontStyle): FontStyle => {
 
 const normalizeFontWeight = (fontWeight: FontWeight): string => {
   if (typeof fontWeight === 'number') {
-    if (!Number.isFinite(fontWeight)) {
+    // CSS drops a font-weight outside 1–1000, which silently turns the face into `normal`.
+    if (!Number.isFinite(fontWeight) || fontWeight < 1 || fontWeight > 1000) {
       throw new Error('Invalid Font fontWeight.')
     }
 
@@ -113,14 +114,17 @@ export const renderFontStyleTag = ({
   webFont,
 }: FontProps): HtmlEscapedString => {
   const fallbacks = Array.isArray(fallbackFontFamily) ? fallbackFontFamily : [fallbackFontFamily]
-  const familyList = [fontFamily, ...fallbacks].map(quoteFontFamily).join(', ')
+  // A generic keyword is not a valid @font-face family name, so a web font is always named
+  // with a string, and the font-family list must use that same string to reach it.
+  const primaryFamily = webFont ? `'${escapeCssString(fontFamily)}'` : quoteFontFamily(fontFamily)
+  const familyList = [primaryFamily, ...fallbacks.map(quoteFontFamily)].join(', ')
   const safeFontStyle = normalizeFontStyle(fontStyle)
   const safeFontWeight = normalizeFontWeight(fontWeight)
 
   const fontFaceCss = webFont
     ? [
         '@font-face {',
-        `font-family: ${quoteFontFamily(fontFamily)};`,
+        `font-family: ${primaryFamily};`,
         `font-style: ${safeFontStyle};`,
         `font-weight: ${safeFontWeight};`,
         `mso-font-alt: ${quoteFontFamily(fallbacks[0] ?? 'Arial')};`,

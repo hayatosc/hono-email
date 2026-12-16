@@ -48,7 +48,15 @@ const toSmtpSocket = (conn: DenoConn, deno: DenoRuntime, hostname: string): Smtp
   readable: conn.readable,
   writable: conn.writable,
   opened: Promise.resolve(),
-  close: () => conn.close(),
+  close: () => {
+    try {
+      conn.close()
+    } catch (error) {
+      // Deno frees the connection once its readable side reaches EOF, so closing a
+      // connection the server already closed throws BadResource.
+      if (!(error instanceof Error && error.name === 'BadResource')) throw error
+    }
+  },
   startTls: async () => toSmtpSocket(await deno.startTls(conn, { hostname }), deno, hostname),
 })
 

@@ -60,6 +60,21 @@ describe('definePreviewProps', () => {
 })
 
 describe('extractPropsSchema', () => {
+  test('reads previewProps from the component when the module exports none', () => {
+    const Welcome = (_props: Record<string, unknown>) => null
+    const previewProps = { name: { default: 'Guest' }, plan: { type: 'string', required: true } }
+    Object.assign(Welcome, { previewProps })
+
+    expect(extractPropsSchema({ Welcome })).toEqual({
+      name: { type: 'string', required: false, defaultValue: 'Guest' },
+      plan: { type: 'string', required: true },
+    })
+    expect(extractPropsSchema({ default: Welcome })).toEqual(extractPropsSchema({ Welcome }))
+    expect(extractPropsSchema({ Welcome, previewProps: { other: { default: 1 } } })).toEqual({
+      other: { type: 'number', required: false, defaultValue: 1 },
+    })
+  })
+
   test('returns empty schema when module has no previewProps', () => {
     const mod = { default: () => {} }
     expect(extractPropsSchema(mod)).toEqual({})

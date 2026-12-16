@@ -1,6 +1,7 @@
 import { describe, expect, test, beforeAll, afterAll } from 'bun:test'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
@@ -11,6 +12,7 @@ import {
   detectViteConfigHasTailwind,
   detectTailwindInFile,
   detectTailwindInPackageJson,
+  isAllowedPreviewHost,
   prepareClientHtml,
   serveStaticAsset,
   isObject,
@@ -227,6 +229,16 @@ describe('prepareClientHtml', () => {
     const html = '<link href="./styles.css" rel="stylesheet">'
     const result = prepareClientHtml('C:\\Users\\test\\client', html)
     expect(result).toContain('href="/@fs/C:/Users/test/client/styles.css"')
+  })
+
+  test('keeps placeholder-like text and handles short and unterminated comments', () => {
+    const html =
+      '<p>__HTML_COMMENT_ID_0__</p><!--><link href="./styles.css" rel="stylesheet"><!-- <script src="./app.tsx">'
+    const result = prepareClientHtml('/client/dir', html)
+
+    expect(result).toBe(
+      '<p>__HTML_COMMENT_ID_0__</p><!--><link href="/@fs/client/dir/styles.css" rel="stylesheet"><!-- <script src="./app.tsx">',
+    )
   })
 
   test('does not replace occurrences inside HTML comments or data attributes', () => {
@@ -509,6 +521,81 @@ describe('startPreviewServer', () => {
     }
   })
 
+  test('closes Vite when the port is already in use', async () => {
+    const dir = mkdtempSync(join(tempDir, 'port-in-use-'))
+    mkdirSync(join(dir, 'emails'))
+    const marker = join(dir, 'vite-closed')
+    writeFileSync(
+      join(dir, 'vite.config.mjs'),
+      `import { writeFileSync } from 'node:fs'
+export default { plugins: [{ name: 'close-marker', closeBundle() { writeFileSync(${JSON.stringify(marker)}, '') } }] }`,
+    )
+    const blocker = createServer()
+    const port = await new Promise<number>((resolve, reject) => {
+      blocker.listen(0, '127.0.0.1', () => {
+        const address = blocker.address()
+        if (address === null || typeof address === 'string') reject(new Error('no port'))
+        else resolve(address.port)
+      })
+    })
+
+    const originalCwd = process.cwd()
+    process.chdir(dir)
+    try {
+      expect(
+        await throwingRejection(
+          startPreviewServer({ dir: 'emails', port, file: 'vite.config.mjs', tailwind: false }),
+        ),
+      ).toThrow(`port ${port}`)
+      expect(existsSync(marker)).toBe(true)
+    } finally {
+      process.chdir(originalCwd)
+      await new Promise<void>((resolve) => {
+        blocker.close(() => resolve())
+      })
+    }
+  })
+
+  test('answers a malformed Host header with 400 and keeps serving', async () => {
+    const dir = mkdtempSync(join(tempDir, 'bad-host-'))
+    mkdirSync(join(dir, 'emails'))
+    const port = await new Promise<number>((resolve, reject) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const address = probe.address()
+        if (address === null || typeof address === 'string') {
+          reject(new Error('expected a TCP address'))
+          return
+        }
+        probe.close(() => resolve(address.port))
+      })
+    })
+    const rawRequest = (host: string) =>
+      new Promise<string>((resolve, reject) => {
+        let reply = ''
+        const socket = connect(port, '127.0.0.1', () => {
+          socket.end(`GET /api/templates HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`)
+        })
+        socket.on('data', (chunk) => (reply += chunk.toString()))
+        socket.on('end', () => resolve(reply))
+        socket.on('error', reject)
+      })
+
+    const originalCwd = process.cwd()
+    process.chdir(dir)
+    let server: Awaited<ReturnType<typeof startPreviewServer>> | undefined
+    try {
+      server = await startPreviewServer({ dir: 'emails', port })
+      expect(await rawRequest('a b')).toStartWith('HTTP/1.1 400')
+      expect(await rawRequest(`127.0.0.1:${port}`)).toStartWith('HTTP/1.1 200')
+      expect(await rawRequest(`localhost:${port}`)).toStartWith('HTTP/1.1 200')
+      // A rebound attacker domain is refused on every route, not only Vite's.
+      expect(await rawRequest(`attacker.example:${port}`)).toStartWith('HTTP/1.1 403')
+    } finally {
+      await server?.close()
+      process.chdir(originalCwd)
+    }
+  })
+
   test('loads the vite config file passed via `file`', async () => {
     const dir = mkdtempSync(join(tempDir, 'explicit-config-'))
     mkdirSync(join(dir, 'emails'))
@@ -565,5 +652,20 @@ describe('startPreviewServer', () => {
     } finally {
       process.chdir(originalCwd)
     }
+  })
+})
+
+describe('isAllowedPreviewHost', () => {
+  test.each([
+    ['localhost:3000', '127.0.0.1', true],
+    ['app.localhost', '127.0.0.1', true],
+    ['127.0.0.1:3000', 'localhost', true],
+    ['[::1]:3000', '127.0.0.1', true],
+    ['192.168.1.2:3000', '127.0.0.1', true],
+    ['attacker.example', '127.0.0.1', false],
+    ['localhost.attacker.example', 'localhost', false],
+    ['my-machine.local:3000', '0.0.0.0', true],
+  ] as const)('Host %p on %p allowed: %p', (header, bindHost, allowed) => {
+    expect(isAllowedPreviewHost(header, bindHost)).toBe(allowed)
   })
 })

@@ -116,7 +116,7 @@ export type SmtpConnector = {
 /**
  * SMTP authentication configuration.
  *
- * @property type - Authentication mechanism (`'plain'`, `'login'`, or `'xoauth2'`). Defaults to `plain`.
+ * @property type - Authentication mechanism (`'plain'`, `'login'`, or `'xoauth2'`). When omitted, PLAIN is used, or LOGIN if the server offers only LOGIN.
  * @property username - SMTP username.
  * @property password - SMTP password (used with `plain` or `login`).
  * @property accessToken - OAuth2 access token or token provider function (used with `xoauth2`).

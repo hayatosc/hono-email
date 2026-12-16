@@ -54,11 +54,15 @@ export const base64ToBytes = (value: string, invalidDataErrorMessage: string): U
   let bitCount = 0
   const output: number[] = []
 
-  for (const character of sanitized) {
-    if (character === '=') {
-      break
-    }
+  const padding = sanitized.indexOf('=')
+  const data = padding < 0 ? sanitized : sanitized.slice(0, padding)
+  // Data after the padding (two encodings joined together) would be dropped silently,
+  // and one leftover character cannot encode a byte. Missing padding loses nothing.
+  if ((padding >= 0 && !/^=+$/.test(sanitized.slice(padding))) || data.length % 4 === 1) {
+    throw new EmailValidationError(invalidDataErrorMessage)
+  }
 
+  for (const character of data) {
     const index = BASE64_ALPHABET.indexOf(character)
     if (index < 0) {
       throw new EmailValidationError(invalidDataErrorMessage)
@@ -232,6 +236,30 @@ export const isValidationError = (error: unknown): boolean => {
 }
 
 /**
+ * A send request that reached its `timeout`. The provider may already have received the
+ * payload, so the request is neither retried nor handed to a fallback adapter.
+ */
+export class HttpRequestTimeoutError extends Error {
+  override name = 'TimeoutError'
+
+  constructor(timeout: number, cause: unknown) {
+    super(`HTTP request timed out after ${timeout} ms.`, { cause })
+  }
+}
+
+/**
+ * The caller's signal aborted a send request that was already in flight. Like a timeout,
+ * the provider may have received it, so the receipt is permanent.
+ */
+export class HttpRequestAbortedError extends Error {
+  override name = 'AbortError'
+
+  constructor(signal: AbortSignal) {
+    super(getAbortReasonMessage(signal), { cause: signal.reason })
+  }
+}
+
+/**
  * Classifies an unknown fetch or network error into category and permanence.
  */
 export const classifyFetchError = (
@@ -240,6 +268,10 @@ export const classifyFetchError = (
   if (error instanceof Error) {
     if (isValidationError(error)) {
       return { category: 'validation', permanent: true }
+    }
+
+    if (error instanceof HttpRequestTimeoutError || error instanceof HttpRequestAbortedError) {
+      return { category: 'timeout', permanent: true }
     }
 
     if (isTimeoutError(error)) {
@@ -253,6 +285,7 @@ export const classifyFetchError = (
 export type RequestRetryOptions = {
   maxAttempts?: number
   initialInterval?: number
+  /** Longest wait between attempts. A longer `Retry-After` ends retrying and returns the response. */
   maxInterval?: number
   backoffFactor?: number
   /** 'full' (random between 0 and backoff delay) | 'none' (fixed backoff). Defaults to 'none'. */
@@ -316,15 +349,51 @@ export const computeBackoffDelay = (
   return exponential
 }
 
+// A caller abort always wins. A timeout after a 2xx is reported as a timeout, since the
+// provider may have accepted the message; after an error status the caller still
+// classifies the failure by status.
+const bodyReadFailure = (
+  error: unknown,
+  response: Response,
+  timer: AbortSignal,
+  callerSignal: AbortSignal | undefined,
+  timeout: number,
+): unknown => {
+  if (callerSignal?.aborted) return new HttpRequestAbortedError(callerSignal)
+  if (timer.aborted && response.ok) return new HttpRequestTimeoutError(timeout, error)
+  return error
+}
+
+type FetchRetryOptions = {
+  timeout?: number | undefined
+  retry?: RequestRetryOptions | boolean | undefined
+}
+
+/**
+ * Fetches with retries; the timeout covers only the response headers. Use
+ * `fetchAndReadWithTimeoutAndRetry` when the body must be read within the timeout.
+ */
 export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal }>(
   fetchFn: (input: string, init: T) => Promise<Response>,
   input: string,
   init: T,
-  options: {
-    timeout?: number | undefined
-    retry?: RequestRetryOptions | boolean | undefined
-  },
-): Promise<Response> => {
+  options: FetchRetryOptions,
+): Promise<Response> =>
+  (await fetchAndReadWithTimeoutAndRetry(fetchFn, input, init, options, async () => undefined))
+    .response
+
+/**
+ * Fetches with retries and runs `read` on the final response while the timeout is still
+ * armed, so a server that sends headers and then stalls cannot hang the send. The
+ * response is the one `fetchFn` returned (its `url`, `redirected` and `type` intact).
+ */
+export const fetchAndReadWithTimeoutAndRetry = async <T extends { signal?: AbortSignal }, R>(
+  fetchFn: (input: string, init: T) => Promise<Response>,
+  input: string,
+  init: T,
+  options: FetchRetryOptions,
+  read: (response: Response) => Promise<R>,
+): Promise<{ response: Response; body: R }> => {
   const timeout = options.timeout ?? DEFAULT_TIMEOUT
   const retryOpts =
     typeof options.retry === 'boolean'
@@ -360,15 +429,21 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
       }, timeout)
     }
 
+    let response: Response
     try {
-      const response = await promise
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId)
-      }
+      response = await promise
 
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
+      // Retrying before Retry-After violates the server's request, and sleeping past
+      // maxInterval blocks send() unboundedly, so a longer Retry-After ends retrying.
       const shouldRetry =
-        (response.status >= 500 || response.status === 429) && attempt < maxAttempts
+        (response.status >= 500 || response.status === 429) &&
+        attempt < maxAttempts &&
+        (retryAfterMs === undefined || retryAfterMs <= maxInterval)
       if (shouldRetry) {
+        if (timeoutId !== undefined) {
+          clearTimeout(timeoutId)
+        }
         if (response.body) {
           try {
             await response.body.cancel()
@@ -377,30 +452,31 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
           }
         }
 
-        let delay = computeBackoffDelay(attempt, {
-          initialInterval,
-          maxInterval,
-          backoffFactor,
-          jitter,
-        })
-
-        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-        if (retryAfterMs !== undefined) {
-          delay = retryAfterMs
-        }
-
+        const delay =
+          retryAfterMs ??
+          computeBackoffDelay(attempt, {
+            initialInterval,
+            maxInterval,
+            backoffFactor,
+            jitter,
+          })
         await sleepWithSignal(delay, init.signal)
         continue
       }
 
-      return response
+      // Fall through with the timer still armed; the body is read below.
     } catch (error: unknown) {
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId)
       }
 
       if (init.signal?.aborted) {
-        throw error
+        throw new HttpRequestAbortedError(init.signal)
+      }
+
+      // Only the timer aborts the inner controller.
+      if (controller.signal.aborted) {
+        throw new HttpRequestTimeoutError(timeout, error)
       }
 
       if (attempt < maxAttempts) {
@@ -416,5 +492,19 @@ export const fetchWithTimeoutAndRetry = async <T extends { signal?: AbortSignal 
 
       throw error
     }
+
+    // Read failures are not retried: the request already reached the server.
+    let body: R
+    try {
+      body = await read(response)
+    } catch (readError: unknown) {
+      if (timeoutId !== undefined) clearTimeout(timeoutId)
+      throw bodyReadFailure(readError, response, controller.signal, init.signal, timeout)
+    }
+    if (timeoutId !== undefined) clearTimeout(timeoutId)
+    // `read` may swallow the abort (an empty body is a valid answer to it).
+    const swallowed = bodyReadFailure(undefined, response, controller.signal, init.signal, timeout)
+    if (swallowed !== undefined) throw swallowed
+    return { response, body }
   }
 }

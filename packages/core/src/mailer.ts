@@ -270,6 +270,19 @@ export function createMailer(defaults: MailerOptions, customRenderer?: EmailRend
 
   const activeRenderer = customRenderer ?? defaultEmailRenderer
 
+  // A per-send `unsubscribe` replaces both List-Unsubscribe headers. Letting a default
+  // List-Unsubscribe win would pair it with the generated One-Click Post header (RFC 8058).
+  const defaultHeadersFor = (
+    unsubscribe: EmailUnsubscribeOptions | undefined,
+  ): EmailHeaders | undefined => {
+    if (unsubscribe === undefined || defaults.headers === undefined) return defaults.headers
+    return Object.fromEntries(
+      Object.entries(defaults.headers).filter(
+        ([name]) => !/^list-unsubscribe(?:-post)?$/i.test(name),
+      ),
+    )
+  }
+
   const resolveRenderer = (): EmailRenderer => {
     if (!activeRenderer) {
       throw new Error(
@@ -346,7 +359,11 @@ export function createMailer(defaults: MailerOptions, customRenderer?: EmailRend
       }
 
       const replyTo = opts.replyTo ?? built.replyTo ?? defaults.replyTo
-      const headers = mergeEmailHeaders(defaults.headers, built.headers, opts.headers)
+      const headers = mergeEmailHeaders(
+        defaultHeadersFor(opts.unsubscribe ?? built.unsubscribe),
+        built.headers,
+        opts.headers,
+      )
       const renderOptions = mergeRenderOptions(
         defaults.render,
         built.render,
@@ -399,7 +416,7 @@ export function createMailer(defaults: MailerOptions, customRenderer?: EmailRend
     }
 
     const replyTo = draftInput.replyTo ?? defaults.replyTo
-    const headers = mergeEmailHeaders(defaults.headers, draftInput.headers)
+    const headers = mergeEmailHeaders(defaultHeadersFor(draftInput.unsubscribe), draftInput.headers)
     const renderOptions = mergeRenderOptions(defaults.render, draftInput.render)
     const retry = draftInput.retry ?? defaults.retry
     const signal = draftInput.signal
@@ -444,7 +461,10 @@ export function createMailer(defaults: MailerOptions, customRenderer?: EmailRend
       }
       const to = opts?.to ?? []
       const replyTo = built.replyTo ?? defaults.replyTo
-      const headers = mergeEmailHeaders(defaults.headers, built.headers)
+      const headers = mergeEmailHeaders(
+        defaultHeadersFor(opts?.unsubscribe ?? built.unsubscribe),
+        built.headers,
+      )
       const renderOptions = mergeRenderOptions(
         defaults.render,
         built.render,
@@ -483,7 +503,7 @@ export function createMailer(defaults: MailerOptions, customRenderer?: EmailRend
       throw new Error("Email message must include a 'from' address.")
     }
     const replyTo = draftInput.replyTo ?? defaults.replyTo
-    const headers = mergeEmailHeaders(defaults.headers, draftInput.headers)
+    const headers = mergeEmailHeaders(defaultHeadersFor(draftInput.unsubscribe), draftInput.headers)
     const renderOptions = mergeRenderOptions(defaults.render, draftInput.render)
 
     const draft: EmailMessageDraft = {

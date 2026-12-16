@@ -81,6 +81,24 @@ describe('decodeStringContent via resolveEmailAttachments', () => {
     expect(new TextDecoder().decode(first(result).content)).toBe('Hello')
   })
 
+  test.each(['SGVs\nbG8=SGVsbG8=', 'SGVsbG8=x', 'SGVsb'])(
+    'base64 that would lose data throws (%p)',
+    async (content) => {
+      expect(
+        await throwingRejection(
+          resolveEmailAttachments([{ content, encoding: 'base64', filename: 'test.txt' }]),
+        ),
+      ).toThrow('invalid base64')
+    },
+  )
+
+  test('unpadded base64 decodes fully', async () => {
+    const result = await resolveEmailAttachments([
+      { content: 'SGVsbG8', encoding: 'base64', filename: 'test.txt' },
+    ])
+    expect(new TextDecoder().decode(first(result).content)).toBe('Hello')
+  })
+
   test('invalid base64 throws', async () => {
     expect(
       await throwingRejection(
@@ -283,6 +301,20 @@ describe('resolveEmailAttachments - data URI', () => {
     const result = await resolveEmailAttachments([{ path: 'data:text/plain,plain text' }])
     expect(new TextDecoder().decode(first(result).content)).toBe('plain text')
     expect(first(result).contentType).toBe('text/plain')
+  })
+
+  test('percent-escapes decode to raw octets even when they are not UTF-8', async () => {
+    const result = await resolveEmailAttachments([
+      { path: 'data:application/octet-stream,%FF%00a%e2%82%ac' },
+    ])
+    expect([...first(result).content]).toEqual([0xff, 0x00, 0x61, 0xe2, 0x82, 0xac])
+  })
+
+  test('decodes a multi-megabyte data URI without exhausting the call stack', async () => {
+    const result = await resolveEmailAttachments([
+      { path: `data:text/plain,${'a'.repeat(2_000_000)}%21` },
+    ])
+    expect(first(result).content.byteLength).toBe(2_000_001)
   })
 
   test('malformed percent-encoding is a permanent validation error', async () => {
@@ -763,4 +795,53 @@ describe('inlineCidImagesAsDataUrls', () => {
       `<img src="data:image/png;base64,${base64Data}" />`,
     )
   })
+})
+
+describe('fetched attachment bodies', () => {
+  const cancellableResponse = (
+    init: ResponseInit,
+    chunks: number,
+  ): { response: Response; cancelled: () => boolean } => {
+    let cancelled = false
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ < chunks) controller.enqueue(new Uint8Array(4))
+        else controller.close()
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    return { response: new Response(body, init), cancelled: () => cancelled }
+  }
+
+  const resolveWith = async (response: Response): Promise<unknown> => {
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = createMockFetch(async () => response)
+    try {
+      await resolveEmailAttachments([{ filename: 'a.bin', href: 'https://example.com/a.bin' }], {
+        maxAttachmentSize: 8,
+      })
+      return undefined
+    } catch (error) {
+      return error
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  }
+
+  test.each([
+    ['an oversize Content-Length', { headers: { 'content-length': '100' } }, 1],
+    ['a body that grows past the limit', {}, 100],
+    ['an error status', { status: 500 }, 1],
+  ] satisfies [string, ResponseInit, number][])(
+    'cancels the body after %s',
+    async (_name, init, chunks) => {
+      const { response, cancelled } = cancellableResponse(init, chunks)
+
+      expect(await resolveWith(response)).toBeInstanceOf(Error)
+      expect(cancelled()).toBe(true)
+    },
+  )
 })

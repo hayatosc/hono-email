@@ -14,8 +14,10 @@ import type {
 import {
   addressToPath,
   assertValidEmailAddress,
+  parseSingleEmailAddress,
   toAddressList,
   validateEmailHeaders,
+  resolveMessageHeaders,
 } from '../message'
 import {
   collectProviderRecipients as collectRecipients,
@@ -68,26 +70,16 @@ const asSingleAddressPath = (
 
 const asRestNameAddress = (address: EmailAddress): string | CloudflareEmailNameAddress => {
   assertValidEmailAddress(address)
-
-  if (typeof address === 'string') {
-    return address
-  }
-
-  return address.name === undefined
-    ? address.address
-    : { address: address.address, name: address.name }
+  // A string such as 'Shop <shop@example.com>' is split so the API gets a bare address.
+  const parsed = parseSingleEmailAddress(address)
+  return parsed.name === undefined ? parsed.address : { address: parsed.address, name: parsed.name }
 }
 
 const asWorkerNameAddress = (address: EmailAddress): string | CloudflareEmailWorkerNameAddress => {
   assertValidEmailAddress(address)
-
-  if (typeof address === 'string') {
-    return address
-  }
-
-  return address.name === undefined
-    ? address.address
-    : { email: address.address, name: address.name }
+  // A string such as 'Shop <shop@example.com>' is split so the API gets a bare address.
+  const parsed = parseSingleEmailAddress(address)
+  return parsed.name === undefined ? parsed.address : { email: parsed.address, name: parsed.name }
 }
 
 const asWorkerReplyTo = (
@@ -154,7 +146,8 @@ const buildRestPayload = (
     throw new EmailValidationError(requireProviderRecipientError(message))
   }
   const restAttachments = attachments.map(buildRestAttachment)
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
 
   return {
     from: asRestNameAddress(message.from),
@@ -165,7 +158,7 @@ const buildRestPayload = (
     ...(restAttachments.length > 0 ? { attachments: restAttachments } : {}),
     ...(bcc !== undefined ? { bcc } : {}),
     ...(cc !== undefined ? { cc } : {}),
-    ...(message.headers !== undefined ? { headers: message.headers } : {}),
+    ...(messageHeaders !== undefined ? { headers: messageHeaders } : {}),
     ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
   }
 }
@@ -182,7 +175,8 @@ const buildWorkersPayload = (
     throw new EmailValidationError(requireProviderRecipientError(message))
   }
   const workerAttachments = attachments.map(buildWorkerAttachment)
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
 
   return {
     from: asWorkerNameAddress(message.from),
@@ -193,7 +187,7 @@ const buildWorkersPayload = (
     ...(workerAttachments.length > 0 ? { attachments: workerAttachments } : {}),
     ...(bcc !== undefined ? { bcc } : {}),
     ...(cc !== undefined ? { cc } : {}),
-    ...(message.headers !== undefined ? { headers: message.headers } : {}),
+    ...(messageHeaders !== undefined ? { headers: messageHeaders } : {}),
     ...(replyTo !== undefined ? { replyTo } : {}),
   }
 }

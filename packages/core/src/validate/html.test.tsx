@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { raw } from 'hono/html'
 
 import { throwingRejection } from '../../../../test-utils/promise'
-import { Body, Head, Html, render, Text, type RenderResult } from '../index'
+import { Body, Head, Html, Preview, render, Text, type RenderResult } from '../index'
 import {
   GMAIL_HTML_SIZE_LIMIT_BYTES,
   GMAIL_STYLE_SIZE_LIMIT_BYTES,
@@ -42,6 +42,46 @@ describe('style boundaries', () => {
 })
 
 describe('render strict mode', () => {
+  test('still rejects unsafe CSS on an element marked as the preview container', async () => {
+    expect(
+      await throwingRejection(
+        render(
+          <Html>
+            <Body>
+              <div
+                data-hono-email-preview="true"
+                style={{ backgroundImage: 'url(javascript:alert(1))' }}
+              >
+                Preview
+              </div>
+            </Body>
+          </Html>,
+        ),
+      ),
+    ).toThrow("uses the unsafe 'javascript:' URL scheme")
+  })
+
+  test('does not report client-support warnings for the hidden preview container', async () => {
+    const renderWarnings = async (preview: boolean) =>
+      (
+        await render(
+          <Html>
+            <Body>
+              {preview ? (
+                <Preview>Preview text</Preview>
+              ) : (
+                <div style={{ opacity: '0' }}>Visible text</div>
+              )}
+            </Body>
+          </Html>,
+          { onWarning: 'silent' },
+        )
+      ).warnings
+
+    expect(await renderWarnings(true)).toEqual([])
+    expect((await renderWarnings(false)).join('\n')).toContain("'opacity'")
+  })
+
   test('rejects unsupported interactive tags by default', async () => {
     expect(
       await throwingRejection(
@@ -539,6 +579,29 @@ describe('render strict mode', () => {
   })
 
   test.each([
+    [
+      '<a href="javascript:alert(1)" href="https://example.com">Open</a>',
+      "unsafe 'javascript:' URL scheme",
+    ],
+    [
+      '<a HREF="javascript:alert(1)" href="https://example.com">Open</a>',
+      "unsafe 'javascript:' URL scheme",
+    ],
+    [
+      '<img src="javascript:alert(1)" src="https://example.com/a.png" alt="">',
+      "unsafe 'javascript:' URL scheme",
+    ],
+  ])('checks the first of repeated attributes, as browsers use it: %s', (html, message) => {
+    expect(() => validateHtml(html)).toThrow(message)
+  })
+
+  test('a later repeated attribute does not replace the first', () => {
+    expect(() =>
+      validateHtml('<a href="https://example.com" href="javascript:alert(1)">Open</a>'),
+    ).not.toThrow()
+  })
+
+  test.each([
     '<!--[if mso]><form>Open</form>-->',
     '<!--[if mso]><form>Open</form><![endif]',
     '<!--[if mso]><form>Open</form>',
@@ -812,5 +875,59 @@ describe('Gmail size limits', () => {
     )
 
     expect(result.warnings).toEqual([])
+  })
+})
+
+describe('validateHtml performance', () => {
+  test('scans a long style value without a colon in linear time', () => {
+    const html = `<div style="${'a'.repeat(60_000)}">x</div>`
+    const started = performance.now()
+    validateHtml(html)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+})
+
+describe('resource URL attributes', () => {
+  test.each([
+    [
+      '<img alt="" src="https://a.test/x.png" srcset="file:///x.png 2x">',
+      "img srcset uses the unsafe 'file:'",
+    ],
+    [
+      '<img alt="" src="https://a.test/x.png" srcset="https://a.test/1.png 1x, java&#x73;cript:alert(1) 2x">',
+      "img srcset uses the unsafe 'javascript:'",
+    ],
+    [
+      '<table><tr><td background="javascript:alert(1)">x</td></tr></table>',
+      "td background uses the unsafe 'javascript:'",
+    ],
+    [
+      '<table><tr><td background="file:///x.png">x</td></tr></table>',
+      "td background uses the unsafe 'file:'",
+    ],
+  ])('rejects unsafe schemes in %s', (html, message) => {
+    expect(() => validateHtml(html)).toThrow(message)
+  })
+
+  test('warns about data URLs in srcset and background like an img src', () => {
+    const base64 = 'Base64 image data URLs have inconsistent support'
+    expect(
+      validateHtml(
+        '<img alt="" src="https://a.test/x.png" srcset="data:image/png;base64,AAAA 2x">',
+      ).some((w) => w.startsWith(base64)),
+    ).toBe(true)
+    expect(
+      validateHtml(
+        '<table><tr><td background="data:image/png;base64,AAAA">x</td></tr></table>',
+      ).some((w) => w.startsWith(base64)),
+    ).toBe(true)
+  })
+
+  test('accepts hosted srcset candidates and cid backgrounds', () => {
+    expect(() =>
+      validateHtml(
+        '<img alt="" src="https://a.test/x.png" srcset="https://a.test/1.png 1x,https://a.test/2.png 2x"><table><tr><td background="cid:bg">x</td></tr></table>',
+      ),
+    ).not.toThrow()
   })
 })

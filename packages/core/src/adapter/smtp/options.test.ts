@@ -11,13 +11,24 @@ import {
 } from './options'
 
 describe('parseSmtpUrl', () => {
+  test('reports an invalid URL without echoing the password', () => {
+    let caught: unknown
+    try {
+      parseSmtpUrl('smtp://user:s3cr3t@exa mple.com:587')
+    } catch (error) {
+      caught = error
+    }
+
+    expect(caught).toBeInstanceOf(Error)
+    expect(JSON.stringify(caught, Object.getOwnPropertyNames(caught))).not.toContain('s3cr3t')
+  })
+
   test('parses standard smtp:// URL with credentials and port', () => {
     expect(parseSmtpUrl('smtp://user:pass@smtp.example.com:587')).toEqual({
       hostname: 'smtp.example.com',
       port: 587,
       secure: 'starttls',
       auth: {
-        type: 'plain',
         username: 'user',
         password: 'pass',
       },
@@ -30,7 +41,6 @@ describe('parseSmtpUrl', () => {
       port: 465,
       secure: true,
       auth: {
-        type: 'plain',
         username: 'user',
         password: 'secret',
       },
@@ -51,7 +61,6 @@ describe('parseSmtpUrl', () => {
       port: 2525,
       secure: 'starttls',
       auth: {
-        type: 'plain',
         username: 'user@example.com',
         password: 'pass#word',
       },

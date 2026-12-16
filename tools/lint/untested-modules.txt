@@ -1,0 +1,5 @@
+# Modules without a colocated test when this check was added (2026-12-12).
+# The list may only shrink: new modules need a test next to them.
+# app.tsx touches window and document at import time and does not export App, so
+# it needs a browser test setup; its components and utils are tested.
+packages/cli/src/client/app.tsx

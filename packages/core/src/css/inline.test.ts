@@ -22,6 +22,40 @@ describe('inlineCssArtifact', () => {
     })
   })
 
+  test('lets important class declarations win like the browser cascade', async () => {
+    const artifact = buildCssArtifact({
+      css: '.\\!text-red { color: red !important; } .text-blue { color: blue; } .\\!px-4 { padding-inline: 1rem !important; }',
+    })
+
+    const { html } = await inlineCssArtifact(
+      [
+        '<p class="!text-red text-blue">a</p>',
+        '<p class="!text-red" style="color:green">b</p>',
+        '<p class="!text-red" style="color:green !important">c</p>',
+        '<p class="!px-4" style="padding-left:0">d</p>',
+      ].join(''),
+      artifact,
+    )
+
+    expect(html).toBe(
+      [
+        '<p class="!text-red text-blue" style="color:red !important">a</p>',
+        '<p class="!text-red" style="color:red !important">b</p>',
+        '<p class="!text-red" style="color:green !important">c</p>',
+        '<p class="!px-4" style="padding-left:16px !important;padding-right:16px !important">d</p>',
+      ].join(''),
+    )
+  })
+
+  test('handles class names that match Object.prototype members as plain classes', async () => {
+    const artifact = buildCssArtifact({ css: '.toString{color:red} .constructor{padding:4px}' })
+    expect(await inlineCssArtifact('<p class="toString constructor">x</p>', artifact)).toEqual({
+      html: '<p class="toString constructor" style="color:red;padding:4px">x</p>',
+      headCss: '',
+      droppedClasses: [],
+    })
+  })
+
   test('keeps used head rules in document order and renames pseudo-class tokens', async () => {
     const artifact = buildCssArtifact({
       css: `

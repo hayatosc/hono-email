@@ -290,13 +290,16 @@ export class SmtpTransport implements EmailAdapter {
       return 'The operation was aborted.'
     }
 
+    // Set once the body is being written: an abort after that may follow the server's
+    // acceptance, so the message must not be sent again.
+    let bodyWritten = false
     const abortReceipt = (reason?: unknown): SendEmailReceipt => ({
       successful: false,
       accepted: [],
       rejected: envelope.recipients,
       errorMessages: [resolveErrorMessage(reason)],
       category: 'timeout',
-      permanent: false,
+      permanent: bodyWritten,
     })
 
     if (options?.signal?.aborted) {
@@ -326,6 +329,9 @@ export class SmtpTransport implements EmailAdapter {
           rawMessage,
           recipients: envelope.recipients,
           recipientRejectionPolicy,
+          onBodyWrite: () => {
+            bodyWritten = true
+          },
         })
 
         if (options?.signal) {
@@ -369,7 +375,11 @@ export class SmtpTransport implements EmailAdapter {
       }
 
       slot.sentMessages += 1
-      await this.#releaseOrRetireSlot(slot)
+      // The server already accepted the message, so closing a retired connection must not
+      // turn the receipt into a failure that FallbackAdapter would resend.
+      await this.#releaseOrRetireSlot(slot).catch((error: unknown) => {
+        console.debug('SMTP release after delivery failed:', error)
+      })
 
       if (result.reset === true || result.accepted.length === 0) {
         return {
@@ -421,6 +431,14 @@ export class SmtpTransport implements EmailAdapter {
       throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
     }
 
+    // A server may drop an idle connection (421 + FIN); reusing it would fail the next send.
+    for (const stale of this.#slots.filter(
+      (slot) => !slot.busy && slot.session.isOpen?.() === false,
+    )) {
+      void this.#discardSlot(stale).catch((error: unknown) => {
+        console.debug('SMTP discard closed slot failed:', error)
+      })
+    }
     const availableSlot = this.#slots.find((slot) => !slot.busy)
     if (availableSlot !== undefined) {
       this.#clearSlotIdleTimer(availableSlot)

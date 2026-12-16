@@ -3,6 +3,7 @@ import {
   preserveOneShotStreams,
   resolveEmailAttachments,
 } from '../attachment'
+import { sendHttpProviderEmail, type HttpProvider } from '../http-provider'
 import type {
   EmailAdapter,
   EmailAddress,
@@ -15,25 +16,10 @@ import {
   parseSingleEmailAddress,
   toAddressList,
   validateEmailHeaders,
+  resolveMessageHeaders,
 } from '../message'
-import {
-  collectProviderRecipients as collectRecipients,
-  failedReceipt,
-  getProviderRecipientError,
-  requireProviderRecipientError,
-} from '../provider'
-import {
-  EmailValidationError,
-  classifyFetchError,
-  getAbortReasonMessage,
-  fetchWithTimeoutAndRetry,
-  isPermanentHttpStatus,
-  parseJsonBody,
-  parseRetryAfterMs,
-  readResponseBody,
-  resolveAdapterFetch,
-  validateApiBaseUrl,
-} from '../utils'
+import { requireProviderRecipientError } from '../provider'
+import { EmailValidationError } from '../utils'
 import type { RequestRetryOptions } from '../utils'
 
 export type {
@@ -90,7 +76,7 @@ export type SendGridPayload = {
   ]
   from: SendGridMailAddress
   subject: string
-  content: [{ type: 'text/plain'; value: string }, { type: 'text/html'; value: string }]
+  content: { type: 'text/plain' | 'text/html'; value: string }[]
   attachments?: SendGridAttachment[]
   reply_to?: SendGridMailAddress
   reply_to_list?: SendGridMailAddress[]
@@ -117,7 +103,6 @@ export type SendGridErrorResponse = {
 }
 
 const DEFAULT_API_BASE_URL = 'https://api.sendgrid.com'
-const DEFAULT_USER_AGENT = 'hono-email'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
@@ -154,6 +139,8 @@ const asMailAddress = (address: EmailAddress): SendGridMailAddress => {
   }
 }
 
+const addressKey = (address: SendGridMailAddress): string => address.email.toLowerCase()
+
 const asMailAddressList = (
   addresses: EmailAddress | EmailAddress[] | undefined,
 ): SendGridMailAddress[] => toAddressList(addresses).map(asMailAddress)
@@ -162,15 +149,28 @@ const buildPayload = async (
   message: EmailMessage,
   options: SendGridAdapterOptions,
 ): Promise<SendGridPayload> => {
-  validateEmailHeaders(message.headers)
+  const messageHeaders = resolveMessageHeaders(message)
+  validateEmailHeaders(messageHeaders)
 
-  const to = asMailAddressList(message.to)
+  const to = asMailAddressList(message.to).filter(
+    (address, index, list) =>
+      list.findIndex((other) => addressKey(other) === addressKey(address)) === index,
+  )
   if (to.length === 0) {
     throw new EmailValidationError(requireProviderRecipientError(message))
   }
 
-  const cc = asMailAddressList(message.cc)
-  const bcc = asMailAddressList(message.bcc)
+  // SendGrid rejects a personalization that lists the same address twice across to, cc
+  // and bcc (compared case-insensitively), so later duplicates are dropped.
+  const seen = new Set(to.map(addressKey))
+  const unseen = (address: SendGridMailAddress): boolean => {
+    const key = addressKey(address)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }
+  const cc = asMailAddressList(message.cc).filter(unseen)
+  const bcc = asMailAddressList(message.bcc).filter(unseen)
   const replyTo = asMailAddressList(message.replyTo)
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
   const sendGridAttachments = attachments.map((attachment): SendGridAttachment => {
@@ -193,13 +193,14 @@ const buildPayload = async (
         to,
         ...(cc.length > 0 ? { cc } : {}),
         ...(bcc.length > 0 ? { bcc } : {}),
-        ...(message.headers !== undefined ? { headers: message.headers } : {}),
+        ...(messageHeaders !== undefined ? { headers: messageHeaders } : {}),
       },
     ],
     from: asMailAddress(message.from),
     subject: message.subject,
+    // SendGrid requires every content value to be non-empty.
     content: [
-      { type: 'text/plain', value: message.text },
+      ...(message.text !== '' ? [{ type: 'text/plain' as const, value: message.text }] : []),
       { type: 'text/html', value: message.html },
     ],
     ...(sendGridAttachments.length > 0 ? { attachments: sendGridAttachments } : {}),
@@ -226,94 +227,38 @@ const buildFallbackMessageId = (): string => {
  * const adapter = SendGridAdapter({ apiKey: process.env.SENDGRID_API_KEY! })
  * ```
  */
-export const SendGridAdapter = (options: SendGridAdapterOptions): EmailAdapter =>
-  preserveOneShotStreams({
-    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-      const recipients = collectRecipients(message)
-      const recipientError = getProviderRecipientError(message, recipients)
-      if (recipientError !== undefined) {
-        return failedReceipt([recipientError], {
-          category: 'validation',
-          permanent: true,
-        })
-      }
-
-      if (sendOptions?.signal?.aborted) {
-        return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
-          category: 'timeout',
-          permanent: false,
-          rejected: recipients,
-        })
-      }
-
-      let payload: SendGridPayload
-      try {
-        payload = await buildPayload(message, options)
-      } catch (error) {
-        return failedReceipt([error instanceof Error ? error.message : String(error)], {
-          cause: error,
-          rejected: recipients,
-          ...classifyFetchError(error),
-        })
-      }
-
-      try {
-        const fetchImplementation = resolveAdapterFetch(options.fetch, 'SendGridAdapter')
-        const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-        validateApiBaseUrl(apiBaseUrl, 'SendGrid')
-        const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
-        const signal = sendOptions?.signal
-        const response = await fetchWithTimeoutAndRetry(
-          fetchImplementation,
-          `${apiBaseUrl.replace(/\/$/u, '')}/v3/mail/send`,
-          {
-            body: JSON.stringify(payload),
-            headers: {
-              Authorization: `Bearer ${options.apiKey}`,
-              'Content-Type': 'application/json',
-              'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
-            },
-            method: 'POST',
-            ...(signal !== undefined ? { signal } : {}),
-          },
-          {
-            ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
-            ...(retry !== undefined ? { retry } : {}),
-          },
-        )
-        const body = await readResponseBody(response)
-        const data = parseJsonBody(body)
-
-        if (!response.ok) {
-          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-          return failedReceipt(asErrorMessages(data, response, body), {
-            category: 'provider',
-            code: response.status,
-            permanent: isPermanentHttpStatus(response.status),
-            rejected: recipients,
-            response: body,
-            ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-          })
-        }
-
-        const messageId =
-          response.headers.get('x-message-id') ?? message.messageId ?? buildFallbackMessageId()
-
+export const SendGridAdapter = (options: SendGridAdapterOptions): EmailAdapter => {
+  const provider: HttpProvider<string> = {
+    name: 'SendGrid',
+    defaultApiBaseUrl: DEFAULT_API_BASE_URL,
+    options,
+    buildRequest: async (message) => ({
+      path: '/v3/mail/send',
+      body: JSON.stringify(await buildPayload(message, options)),
+      headers: {
+        Authorization: `Bearer ${options.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+    }),
+    readResponse: (response, data, body, message) => {
+      if (!response.ok) {
         return {
-          successful: true,
-          accepted: recipients,
-          messageId,
-          rejected: [],
-          response: `SendGrid accepted email ${messageId}.`,
+          accepted: false,
+          errorMessages: asErrorMessages(data, response, body),
+          unconfirmed: false,
         }
-      } catch (error) {
-        return failedReceipt([error instanceof Error ? error.message : String(error)], {
-          cause: error,
-          rejected: recipients,
-          ...classifyFetchError(error),
-        })
       }
+      // SendGrid answers 202 with an empty body; the status itself is the acceptance.
+      const messageId =
+        response.headers.get('x-message-id') ?? message.messageId ?? buildFallbackMessageId()
+      return { accepted: true, messageId, response: `SendGrid accepted email ${messageId}.` }
     },
+  }
+
+  return preserveOneShotStreams({
+    send: (message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> =>
+      sendHttpProviderEmail(provider, message, sendOptions),
   })
+}
 
 export default SendGridAdapter

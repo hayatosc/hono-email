@@ -174,6 +174,7 @@ describe('SES adapter', () => {
     }).send(createMessage())
     expect(receipt).toMatchObject({
       successful: false,
+      permanent: true,
       errorMessages: ['SES returned no message ID.'],
     })
   })

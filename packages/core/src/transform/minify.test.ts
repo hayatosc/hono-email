@@ -3,6 +3,12 @@ import { describe, expect, test } from 'bun:test'
 import { minifyHtml } from './minify'
 
 describe('minifyHtml', () => {
+  test('keeps non-ASCII spaces, which HTML does not collapse', () => {
+    expect(minifyHtml('<p>10\u00a0€  全角\u3000スペース\n\t end</p>')).toBe(
+      '<p>10\u00a0€ 全角\u3000スペース end</p>',
+    )
+  })
+
   test('collapses indentation-only whitespace between tags to a single space', () => {
     expect(minifyHtml('<body>\n  <p>Hello</p>\n</body>')).toBe('<body> <p>Hello</p> </body>')
   })

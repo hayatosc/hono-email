@@ -264,6 +264,29 @@ const SAFE_MARKDOWN_TAGS = [
 ] as const
 
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)]
+// remark-gfm and remark-rehype mark fenced code, task lists and footnotes with classes
+// that have no CSS in email. Inside <Tailwind> they would fail as classes missing from
+// the artifact, so they are removed from the elements they are generated on.
+const isGeneratorClass = (tagName: string, token: string): boolean => {
+  switch (tagName.toLowerCase()) {
+    case 'code':
+      return token.startsWith('language-')
+    case 'a':
+      return token === 'data-footnote-backref'
+    case 'ul':
+    case 'ol':
+      return token === 'contains-task-list'
+    case 'li':
+      return token === 'task-list-item'
+    case 'section':
+      return token === 'footnotes'
+    case 'h2':
+      return token === 'sr-only'
+    default:
+      return false
+  }
+}
+
 const classNameTokens = (className?: string): string[] =>
   (className ?? '')
     .split(/\s+/)
@@ -305,15 +328,30 @@ const MARKDOWN_SANITIZE_SCHEMA = {
   protocols: {
     ...defaultSchema.protocols,
     href: unique([...(defaultSchema.protocols?.href ?? []), 'tel']),
+    // cid: references inline attachments, the library's recommended way to embed images.
+    src: unique([...(defaultSchema.protocols?.src ?? []), 'cid']),
   },
 }
+
+const SANITIZE_CLOBBER_PREFIX = defaultSchema.clobberPrefix ?? 'user-content-'
+
+const TASK_CHECKED_TEXT = '\u2611'
+const TASK_UNCHECKED_TEXT = '\u2610'
 
 const normalizeSanitizedMarkdownHtml = async (html: string): Promise<string> =>
   new HTMLRewriter()
     .on('a', {
       element(el) {
-        if (!el.getAttribute('href')) {
+        const href = el.getAttribute('href')
+        // The sanitizer keeps whitespace-only hrefs, which strict validation rejects as missing.
+        if (!href?.trim()) {
           el.removeAndKeepContent()
+          return
+        }
+        // The sanitizer prefixes every id and name, even ones that already carry the prefix,
+        // so every in-document link must follow. A bare `#` targets the top, not an id.
+        if (href.startsWith('#') && href !== '#') {
+          el.setAttribute('href', `#${SANITIZE_CLOBBER_PREFIX}${href.slice(1)}`)
         }
       },
     })
@@ -322,6 +360,24 @@ const normalizeSanitizedMarkdownHtml = async (html: string): Promise<string> =>
         if (!el.getAttribute('src')) {
           el.remove()
         }
+      },
+    })
+    // Strict mode rejects <input>; the sanitizer only lets checkbox inputs through
+    // (GFM task lists), so render their state as text instead.
+    .on('input', {
+      element(el) {
+        el.replace(el.hasAttribute('checked') ? TASK_CHECKED_TEXT : TASK_UNCHECKED_TEXT)
+      },
+    })
+    // Strict mode rejects <picture>/<source>; the nested <img> is the fallback every client renders.
+    .on('picture', {
+      element(el) {
+        el.removeAndKeepContent()
+      },
+    })
+    .on('source', {
+      element(el) {
+        el.remove()
       },
     })
     .transform(new Response(html))
@@ -349,7 +405,7 @@ export const renderMarkdownHtml = async (
           await unified()
             .use(remarkParse)
             .use(remarkGfm)
-            .use(remarkRehype, { allowDangerousHtml: true })
+            .use(remarkRehype, { allowDangerousHtml: true, clobberPrefix: '' })
             .use(rehypeRaw)
             .use(rehypeSanitize, MARKDOWN_SANITIZE_SCHEMA)
             .use(rehypeStringify)
@@ -414,10 +470,30 @@ export const renderMarkdownHtml = async (
     }
   }
 
+  // A GFM column alignment (`:-:`) arrives as `align`, which any CSS `text-align`, such as
+  // the default left alignment of `th`, would override.
+  const columnAlignment = (el: { getAttribute(n: string): string | null }) => {
+    const align = el.getAttribute('align')?.trim().toLowerCase()
+    return align === 'left' || align === 'center' || align === 'right'
+      ? { 'text-align': align }
+      : {}
+  }
+
   let insidePre = false
   let divDepth = 0
 
   return new HTMLRewriter()
+    .on('*', {
+      element(el) {
+        const className = el.getAttribute('class')
+        if (className === null) return
+        const kept = className
+          .split(/\s+/)
+          .filter((token) => token !== '' && !isGeneratorClass(el.tagName, token))
+        if (kept.length === 0) el.removeAttribute('class')
+        else el.setAttribute('class', kept.join(' '))
+      },
+    })
     .on('div', {
       element(el) {
         divDepth++
@@ -537,13 +613,13 @@ export const renderMarkdownHtml = async (
     })
     .on('td', {
       element(el) {
-        applyStyle(el, styles.td)
+        applyStyle(el, { ...styles.td, ...columnAlignment(el) })
         applyClassName(el, classNames.td)
       },
     })
     .on('th', {
       element(el) {
-        applyStyle(el, styles.th)
+        applyStyle(el, { ...styles.th, ...columnAlignment(el) })
         applyClassName(el, classNames.th)
       },
     })

@@ -108,6 +108,7 @@ For the full list of configuration options, see the [SMTP Options API Reference]
 - Set `pool.maxMessages` to retire a session after a fixed number of messages.
 - Set `pool.idleTimeout` to close idle connections after a specified duration of inactivity in milliseconds.
 - If a session fails during send, that session is discarded. The message is not retried automatically.
+- An idle connection the server has closed (for example a `421` idle timeout) is dropped before the next send, which opens a new connection.
 
 ## Delivery controls
 
@@ -206,7 +207,7 @@ Bun's TCP connector does not support STARTTLS. Use `secure: true` with port `465
 
 SMTP authentication credentials:
 
-- `{ type?: 'plain', username: string, password: string }` (default)
+- `{ type?: 'plain', username: string, password: string }` (default). When `type` is omitted, PLAIN is used, or LOGIN if the server offers LOGIN but not PLAIN.
 - `{ type: 'login', username: string, password: string }`
 - `{ type: 'xoauth2', username: string, accessToken: string | (() => string | Promise<string>) }`
 
@@ -228,7 +229,7 @@ DKIM signing options. Supports RSA and Ed25519 (RFC 8463) algorithms. See [Email
 
 **Type:** `string`
 
-Hostname sent in the EHLO/HELO greeting. Defaults to the connector's resolved hostname.
+Hostname sent in the EHLO/HELO greeting. Defaults to `'localhost'`.
 
 ### `connectionTimeout` <Badge text="Optional" variant="note" size="small" />
 
@@ -246,7 +247,7 @@ Milliseconds to wait for the server greeting after connecting.
 
 **Type:** `number`
 
-Milliseconds of inactivity before the socket is considered timed out.
+Milliseconds to wait for each SMTP response, and for each write to the socket. It does not close idle pooled connections; use `pool.idleTimeout` for that.
 
 ### `pool` <Badge text="Optional" variant="note" size="small" />
 

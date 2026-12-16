@@ -26,8 +26,8 @@ import {
   Section,
   Spacer,
   Text,
-  render,
-} from '../index'
+} from '.'
+import { render } from '../index'
 
 describe('email components', () => {
   test('renders a basic email document with primitives', async () => {
@@ -55,7 +55,7 @@ describe('email components', () => {
     expect(html).toContain('<html lang="ja">')
     expect(html).toContain('<title>Welcome</title>')
     expect(html).toContain('Preview text')
-    expect(html).toContain('<h2 style="">Hello</h2>')
+    expect(html).toContain('<h2>Hello</h2>')
     expect(html).toContain(
       '<p style="font-size:14px;line-height:24px;margin-top:16px;margin-bottom:16px">World</p>',
     )
@@ -75,12 +75,27 @@ describe('email components', () => {
     )
 
     expect(html).toContain('<a href="https://example.com"')
-    expect(html).toContain('target="_blank"')
+    expect(html).not.toContain('target=')
     expect(html).toContain('mso-padding-alt:0px')
     expect(html).toContain('padding-top:12px')
     expect(html).toContain('padding-right:20px')
     expect(html).toContain('Start')
     expect(html).not.toContain('<button')
+  })
+
+  test('LinkButton Outlook spacers add no strict-mode warnings', async () => {
+    const { html, warnings } = await render(
+      <Html>
+        <Body>
+          <LinkButton href="https://example.com" target="_self" style={{ padding: '12px 20px' }}>
+            Start
+          </LinkButton>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).toContain('<!--[if mso]><i style="mso-font-width:')
+    expect(warnings.filter((warning) => warning.includes("'hidden'"))).toEqual([])
   })
 
   test('renders LinkButton as a link with email-safe defaults', async () => {
@@ -95,7 +110,7 @@ describe('email components', () => {
     )
 
     expect(html).toContain('<a href="https://example.com"')
-    expect(html).toContain('target="_blank"')
+    expect(html).not.toContain('target=')
     expect(html).toContain('mso-padding-alt:0px')
     expect(html).toContain('Start')
     expect(html).not.toContain('<button')
@@ -156,8 +171,7 @@ describe('email components', () => {
     expect(result.html).toContain('</v:textbox></v:roundrect><![endif]--><!--[if !mso]><!-->')
     expect(result.html).toContain('<a href="https://example.com/start?a=1&amp;b=2"')
     expect(result.html).toContain('<!--<![endif]-->')
-    // Only the standard LinkButton default target="_blank" warning; no VML-related warnings.
-    expect(result.warnings.every((w) => w.includes("'target' attribute"))).toBe(true)
+    expect(result.warnings).toEqual([])
     // Plain-text extraction excludes hidden MSO payload and keeps the link once.
     expect(result.text.match(/Get Started/g)).toHaveLength(1)
   })
@@ -227,7 +241,7 @@ describe('email components', () => {
     expect(caught.message).not.toContain('Cannot read properties')
   })
 
-  test('renders Link and preserves href with default target', async () => {
+  test('renders Link with only the attributes it was given', async () => {
     const { html } = await render(
       <Html>
         <Body>
@@ -236,7 +250,7 @@ describe('email components', () => {
       </Html>,
     )
 
-    expect(html).toContain('<a href="https://example.com/docs" target="_blank">Docs</a>')
+    expect(html).toContain('<a href="https://example.com/docs">Docs</a>')
   })
 
   test('renders Hr with default divider styles', async () => {
@@ -284,7 +298,7 @@ describe('email components', () => {
     expect(html).toContain('<table border="0" cellPadding="0" cellSpacing="0" role="presentation"')
     expect(html).toContain('align="center"')
     expect(html).toContain('valign="middle"')
-    expect(html).toContain('width="12px"')
+    expect(html).toContain('style="font-size:0px;line-height:0px;width:12px" width="12"')
     expect(html).not.toContain('display:flex')
   })
 
@@ -300,8 +314,36 @@ describe('email components', () => {
       </Html>,
     )
 
-    expect(html).toContain('<td height="8px" style="font-size:0px;line-height:0px">')
+    expect(html).toContain('<td height="8" style="font-size:0px;line-height:0px;height:8px">')
     expect(html).toContain('<td valign="top">')
+  })
+
+  test('sizes Flex and Grid gaps in CSS, since width/height attributes read only a number', async () => {
+    const row = await render(
+      <Flex gap="1.5rem">
+        <Text>a</Text>
+        <Text>b</Text>
+      </Flex>,
+    )
+    const column = await render(
+      <Flex direction="column" gap="2em">
+        <Text>a</Text>
+        <Text>b</Text>
+      </Flex>,
+    )
+    const grid = await render(
+      <Grid columns={2} gap="5%">
+        <Text>a</Text>
+        <Text>b</Text>
+        <Text>c</Text>
+      </Grid>,
+    )
+
+    expect(row.html).toContain(
+      '<td aria-hidden="true" style="font-size:0px;line-height:0px;width:1.5rem"></td>',
+    )
+    expect(column.html).toContain('<td style="font-size:0px;line-height:0px;height:2em">')
+    expect(grid.html).toContain('style="font-size:0px;line-height:0px;width:5%" width="5%"')
   })
 
   test('renders Grid as a table with fixed column cells and spacer gaps', async () => {
@@ -321,9 +363,55 @@ describe('email components', () => {
       '<table border="0" cellPadding="0" cellSpacing="0" role="presentation" width="100%"',
     )
     expect(html).toContain('width="50%"')
-    expect(html).toContain('width="16px"')
-    expect(html).toContain('colSpan="3" height="16px"')
+    expect(html).toContain('style="font-size:0px;line-height:0px;width:16px" width="16"')
+    expect(html).toContain(
+      'colSpan="3" height="16" style="font-size:0px;line-height:0px;height:16px"',
+    )
     expect(html).not.toContain('display:grid')
+  })
+
+  test.each([['Grid'], ['Flex']] as const)(
+    '%s gives each mapped item a cell and skips false children',
+    async (kind) => {
+      const items = ['A', 'B', 'C']
+      const showExtra = false as boolean
+      const { html } = await render(
+        <Html>
+          <Body>
+            {kind === 'Grid' ? (
+              <Grid columns={3}>
+                {items.map((item) => (
+                  <Text>{item}</Text>
+                ))}
+                {showExtra && <Text>Extra</Text>}
+              </Grid>
+            ) : (
+              <Flex>
+                {items.map((item) => (
+                  <Text>{item}</Text>
+                ))}
+                {showExtra && <Text>Extra</Text>}
+              </Flex>
+            )}
+          </Body>
+        </Html>,
+        { onWarning: 'silent' },
+      )
+
+      const cells = html.match(/<td[^>]*>\s*<p/g) ?? []
+      expect(cells).toHaveLength(3)
+      expect(html).not.toContain('Extra')
+    },
+  )
+
+  test('sizes Card in CSS when its width is not a plain pixel or percentage', async () => {
+    const rem = await render(<Card width="30rem">x</Card>)
+    const px = await render(<Card width={600}>x</Card>)
+    const percent = await render(<Card>x</Card>)
+
+    expect(rem.html).toContain('role="presentation" style="width:30rem">')
+    expect(px.html).toContain('role="presentation" width="600">')
+    expect(percent.html).toContain('role="presentation" width="100%">')
   })
 
   test('renders Card as a bordered table container', async () => {
@@ -384,6 +472,37 @@ describe('email components', () => {
       '<li style="font-size:14px;line-height:24px;margin-bottom:0px">Second</li>',
     )
   })
+
+  test.each([
+    ['mso', { mso: true }, '<!--[if mso]>', '<![endif]-->'],
+    ['notMso', { notMso: true }, '<!--[if !mso]><!-->', '<!--<![endif]-->'],
+  ] as const)(
+    'keeps a %s branch in one comment when children emit their own conditionals',
+    async (_name, props, open, close) => {
+      const { html } = await render(
+        <Html>
+          <Body>
+            <Conditional {...props}>
+              <LinkButton href="https://example.com">Plain</LinkButton>
+              <LinkButton href="https://example.com" vml={{ width: 200, height: 40 }}>
+                VML
+              </LinkButton>
+              <Text>Branch only</Text>
+            </Conditional>
+          </Body>
+        </Html>,
+        { onWarning: 'silent' },
+      )
+      const body = html.slice(html.indexOf('<body>') + '<body>'.length, html.indexOf('</body>'))
+
+      expect(body.startsWith(open)).toBe(true)
+      expect(body.endsWith(close)).toBe(true)
+      const inner = body.slice(open.length, -close.length)
+      expect(inner).not.toContain('<!--')
+      expect(inner).not.toContain('-->')
+      expect(inner).toContain('Branch only')
+    },
+  )
 
   test('renders Outlook conditional content', async () => {
     const { html } = await render(
@@ -463,5 +582,46 @@ describe('email components', () => {
     // other invisible whitespace characters.
     expect(html).toContain('\u200c')
     expect(html).toContain('\ufeff')
+  })
+})
+
+describe('string style props', () => {
+  const renderHtml = async (element: Parameters<typeof render>[0]): Promise<string> =>
+    (await render(element, { doctype: false, strict: false })).html
+
+  test('Text keeps a string style and reads its margin', async () => {
+    const html = await renderHtml(<Text style="color:red;margin:0">a</Text>)
+    expect(html).toContain('color:red')
+    expect(html).toContain('margin-top:0;margin-right:0;margin-bottom:0;margin-left:0')
+  })
+
+  test('Heading and Hr keep a string style', async () => {
+    expect(await renderHtml(<Heading style="color:red">b</Heading>)).toBe(
+      '<h1 style="color:red">b</h1>',
+    )
+    expect(await renderHtml(<Hr style="border-top-color:red" />)).toContain(
+      'border-top:1px solid #eaeaea;border-top-color:red',
+    )
+  })
+
+  test('LinkButton reads padding from a string style', async () => {
+    const html = await renderHtml(
+      <LinkButton href="https://example.com" style="padding:12px 20px;background-color:#000">
+        Go
+      </LinkButton>,
+    )
+    expect(html).toContain('background-color:#000000')
+    expect(html).toContain('padding-top:12px;padding-right:20px')
+    expect(html).toContain('mso-text-raise:18px')
+  })
+
+  test('vendor-prefixed and custom properties survive the string parse', async () => {
+    expect(
+      await renderHtml(<Heading style="-webkit-text-size-adjust:none;--gap:4px">c</Heading>),
+    ).toBe('<h1 style="-webkit-text-size-adjust:none;--gap:4px">c</h1>')
+  })
+
+  test('Heading without styles writes no empty style attribute', async () => {
+    expect(await renderHtml(<Heading as="h2">d</Heading>)).toBe('<h2>d</h2>')
   })
 })

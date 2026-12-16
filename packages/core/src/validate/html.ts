@@ -31,7 +31,9 @@ const getClientCompatibility = (
 
 const CSS_COMMENT_PATTERN = /\/\*[\s\S]*?\*\//g
 const IMPORTANT_PATTERN = /\s*!important\b/gi
-const CSS_DECLARATION_PATTERN = /([a-z0-9-]+)\s*:\s*([^;}{]+)/gi
+// Starting only at a name boundary keeps matching linear: a long run with no colon is
+// otherwise rescanned from each of its positions.
+const CSS_DECLARATION_PATTERN = /(?<![a-z0-9-])([a-z0-9-]+)\s*:\s*([^;}{]+)/gi
 const CSS_URL_PATTERN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi
 const DANGEROUS_URL_SCHEMES = new Set(['data', 'file', 'javascript', 'vbscript'])
 const DANGEROUS_CSS_URL_SCHEMES = new Set(['file', 'javascript', 'vbscript'])
@@ -177,6 +179,25 @@ const detectImageFormats = (src: string | undefined, srcset: string | undefined)
   return formats
 }
 
+// Attributes whose value the client fetches as a resource, checked like `src`.
+const RESOURCE_URL_ATTRIBUTES = ['src', 'background'] as const
+
+// Candidate URLs run to the next whitespace, so commas inside data URLs stay part of them.
+const splitSrcset = (srcset: string): string[] => {
+  const urls: string[] = []
+  let index = 0
+  while (index < srcset.length) {
+    while (index < srcset.length && /[\s,]/.test(srcset[index] ?? '')) index += 1
+    const start = index
+    while (index < srcset.length && !/\s/.test(srcset[index] ?? '')) index += 1
+    const url = srcset.slice(start, index).replace(/,+$/, '')
+    if (url !== '') urls.push(url)
+    if (srcset.slice(start, index).endsWith(',')) continue
+    while (index < srcset.length && srcset[index] !== ',') index += 1
+  }
+  return urls
+}
+
 const validateUnsafeAttributes = (
   openingTags: OpeningTag[],
   warnings: Set<string>,
@@ -230,16 +251,26 @@ const validateUnsafeAttributes = (
 
     const src = tag.attributes.get('src')
     const srcset = tag.attributes.get('srcset')
-    if (src !== undefined) {
-      const scheme = getUrlScheme(src)
+    const resourceUrls: [string, string][] = []
+    for (const attributeName of RESOURCE_URL_ATTRIBUTES) {
+      const value = tag.attributes.get(attributeName)
+      if (value !== undefined) resourceUrls.push([attributeName, value])
+    }
+    if (srcset !== undefined) {
+      for (const url of splitSrcset(decodeHtmlAttributeValue(srcset))) {
+        resourceUrls.push(['srcset', url])
+      }
+    }
+    for (const [attributeName, url] of resourceUrls) {
+      const scheme = getUrlScheme(url)
       if (scheme !== undefined && DANGEROUS_URL_SCHEMES.has(scheme)) {
-        if (tag.name === 'img' && scheme === 'data') {
+        if (scheme === 'data' && (tag.name === 'img' || attributeName === 'background')) {
           warnings.add(
             'Base64 image data URLs have inconsistent support in email clients. Prefer hosted image URLs or cid: inline attachments.',
           )
         } else {
           throw new Error(
-            `The ${tag.name} src uses the unsafe '${scheme}:' URL scheme. Use http, https, cid, or a relative URL instead.`,
+            `The ${tag.name} ${attributeName} uses the unsafe '${scheme}:' URL scheme. Use http, https, cid, or a relative URL instead.`,
           )
         }
       }
@@ -538,7 +569,11 @@ const validateStyleAttributes = (
     const cssText = tag.attributes.get('style')
 
     if (cssText && cssText.trim() !== '') {
-      validateCssDeclarations(cssText, warnings, warningClients)
+      // The preview container is never displayed, so client-support warnings there cannot
+      // matter; its CSS is still validated, so strict-mode errors (unsafe URLs, var()) throw.
+      const target =
+        tag.attributes.get('data-hono-email-preview') === 'true' ? new Set<string>() : warnings
+      validateCssDeclarations(cssText, target, warningClients)
     }
   }
 }

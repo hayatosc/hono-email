@@ -24,6 +24,12 @@ function templateName(absDir: string, filePath: string): string {
 }
 
 const TEMPLATE_EXTENSION = /\.(tsx|jsx)$/
+// Colocated tests and stories export no email component, so `check` and `export` would
+// fail on them as broken templates.
+const NON_TEMPLATE_SUFFIX = /\.(?:test|spec|stories)\.(?:tsx|jsx)$/
+
+const isTemplateFileName = (name: string): boolean =>
+  TEMPLATE_EXTENSION.test(name) && !NON_TEMPLATE_SUFFIX.test(name)
 const IGNORED_DIRECTORY_NAMES = new Set([
   'node_modules',
   '.git',
@@ -108,7 +114,7 @@ function walkDirectory(
         const stat = statSync(filePath)
         if (stat.isDirectory()) {
           walkDirectory(filePath, files, visitedDirectories, rootDirectory)
-        } else if (stat.isFile() && TEMPLATE_EXTENSION.test(entry.name)) {
+        } else if (stat.isFile() && isTemplateFileName(entry.name)) {
           files.push(filePath)
         }
       } catch {
@@ -117,7 +123,7 @@ function walkDirectory(
       continue
     }
 
-    if (entry.isFile() && !shouldSkipHidden(entry.name) && TEMPLATE_EXTENSION.test(entry.name)) {
+    if (entry.isFile() && !shouldSkipHidden(entry.name) && isTemplateFileName(entry.name)) {
       files.push(filePath)
     }
   }
@@ -137,10 +143,28 @@ function scanTemplates(absDir: string): TemplateEntry[] {
   walkDirectory(absDir, files, new Set(), realDir)
   files.sort()
 
-  return files.map((filePath) => ({
+  const entries = files.map((filePath) => ({
     name: templateName(absDir, filePath),
     filePath,
   }))
+  warnNameCollisions(entries)
+  return entries
+}
+
+// Names are PascalCased paths, so `foo-bar.tsx` and `FooBar.tsx` (or `a.tsx` and `a.jsx`)
+// share one; lookups by name then only ever reach the first file.
+function warnNameCollisions(entries: TemplateEntry[]): void {
+  const byName = new Map<string, string[]>()
+  for (const entry of entries) {
+    byName.set(entry.name, [...(byName.get(entry.name) ?? []), entry.filePath])
+  }
+  for (const [name, paths] of byName) {
+    if (paths.length > 1) {
+      console.warn(
+        `[hono-email/cli] Templates share the name "${name}"; only the first is reachable: ${paths.join(', ')}`,
+      )
+    }
+  }
 }
 
 export function discoverTemplates(dir: string): TemplateEntry[] {

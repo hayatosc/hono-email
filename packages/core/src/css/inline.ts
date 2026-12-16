@@ -1,7 +1,12 @@
 import { HTMLRewriter } from 'htmlrewriter'
 
-import { mergeStyleAttributes } from '../style'
+import { isImportantValue, mergeStyleAttributes } from '../style'
 import type { CssBuildArtifact } from './artifact'
+
+// Class names come from user markup, so `toString` or `constructor` must not resolve to
+// Object.prototype members of the artifact's lookup tables.
+const ownValue = <T>(record: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined
 
 export type InlineCssArtifactResult = {
   html: string
@@ -82,7 +87,7 @@ export const inlineCssArtifact = async (
             continue
           }
 
-          const renamedToken = artifact.renamedClasses[token]
+          const renamedToken = ownValue(artifact.renamedClasses, token)
           if (renamedToken) {
             outputTokens.push(renamedToken)
             renamed = true
@@ -90,9 +95,11 @@ export const inlineCssArtifact = async (
             outputTokens.push(token)
           }
 
-          const inlineStyle = artifact.inlineStylesByClass[token]
+          const inlineStyle = ownValue(artifact.inlineStylesByClass, token)
           if (inlineStyle) {
-            const orderByProperty = artifact.inlineStyleOrderByClass?.[token]
+            const orderByProperty = artifact.inlineStyleOrderByClass
+              ? ownValue(artifact.inlineStyleOrderByClass, token)
+              : undefined
             for (const [declarationIndex, [property, value]] of Object.entries(
               inlineStyle,
             ).entries()) {
@@ -106,7 +113,7 @@ export const inlineCssArtifact = async (
             }
           }
 
-          const mediaRule = artifact.headCssByClass[token]
+          const mediaRule = ownValue(artifact.headCssByClass, token)
           if (mediaRule) {
             responsiveCss.add(mediaRule)
           }
@@ -114,6 +121,7 @@ export const inlineCssArtifact = async (
 
         inlineDeclarations.sort(
           (left, right) =>
+            Number(isImportantValue(left.value)) - Number(isImportantValue(right.value)) ||
             left.sourceOrder - right.sourceOrder ||
             left.tokenIndex - right.tokenIndex ||
             left.declarationIndex - right.declarationIndex,

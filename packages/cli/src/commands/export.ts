@@ -35,6 +35,7 @@ export type ExportTemplatesSummary = {
 
 type PendingExport = {
   name: string
+  filePath: string
   relWithoutExt: string
   html: string
   text: string
@@ -74,6 +75,7 @@ export async function exportTemplates(
         )
         pending.push({
           name: rendered.name,
+          filePath: entry.filePath,
           relWithoutExt,
           html: rendered.html,
           text: rendered.text,
@@ -86,6 +88,23 @@ export async function exportTemplates(
           error: err instanceof Error ? err.message : String(err),
         })
       }
+    }
+
+    // `a.tsx` and `a.jsx`, or `Foo.tsx` and `foo.tsx` on a case-insensitive disk, would
+    // write the same file, and the later one would silently replace the earlier.
+    const outputOwners = new Map<string, PendingExport>()
+    for (const item of pending) {
+      const key = item.relWithoutExt.toLowerCase()
+      const owner = outputOwners.get(key)
+      if (owner === undefined) {
+        outputOwners.set(key, item)
+        continue
+      }
+      failed.push({
+        name: item.name,
+        filePath: item.filePath,
+        error: `Output ${item.relWithoutExt}.html collides with template ${owner.filePath}.`,
+      })
     }
 
     if (failed.length > 0) {

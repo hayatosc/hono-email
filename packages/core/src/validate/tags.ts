@@ -30,8 +30,10 @@ const parseAttributes = (attributesText: string): Map<string, string | undefined
       continue
     }
 
-    const attributeValue = match[2] ?? match[3] ?? match[4]
-    attributes.set(attributeName, attributeValue)
+    // HTML keeps the first of repeated attributes, so a later `href="https://…"` must not
+    // hide an earlier `href="javascript:…"` from the checks.
+    if (attributes.has(attributeName)) continue
+    attributes.set(attributeName, match[2] ?? match[3] ?? match[4])
   }
 
   return attributes

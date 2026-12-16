@@ -107,6 +107,7 @@ jobs:
               - 'package.json'
               - 'bun.lock'
               - 'runtime-tests/aws-ses/**'
+              - 'examples/aws-ses-sqs/**'
               - '.github/workflows/ci.yml'
               - 'actrun.toml'
             docs:

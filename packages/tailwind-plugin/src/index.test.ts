@@ -36,6 +36,28 @@ export const Email = () => (
     expect(transformed).toContain('<Tailwind artifact={__EmailTailwindArtifact}>')
   })
 
+  test.each([
+    [
+      "import Email, { Tailwind } from 'hono-email'",
+      '<Tailwind>',
+      '<Tailwind artifact={__EmailTailwindArtifact}>',
+    ],
+    [
+      "import * as Email from 'hono-email'",
+      '<Email.Tailwind>',
+      '<Email.Tailwind artifact={__EmailTailwindArtifact}>',
+    ],
+    [
+      "import Default, * as Email from 'hono-email'",
+      '<Email.Tailwind>',
+      '<Email.Tailwind artifact={__EmailTailwindArtifact}>',
+    ],
+  ])('recognizes %s', (importLine, tag, expected) => {
+    const source = `${importLine}\n\nexport const Mail = () => ${tag}Hi</Tailwind>\n`
+
+    expect(transformTailwindComponentSource(source, TEST_FILE_ID)).toContain(expected)
+  })
+
   test('does not rewrite Tailwind components that already provide an artifact prop', () => {
     const source = `
 import { Tailwind } from 'hono-email'
@@ -260,6 +282,35 @@ const getTransformHandler = (plugin: UnpluginOptions) => {
   if (!transform) throw new Error('transform handler not found')
   return transform.handler
 }
+
+describe('hot updates', () => {
+  test('only invalidate artifacts for files Tailwind scanned', async () => {
+    const meta = { framework: 'vite' as const, versions: {} }
+    const plugin = getPluginOptions(unpluginFactory({}, meta))
+    const file = path.resolve(import.meta.dir, 'index.test.ts')
+    const id = '\0virtual-hono-email-tw-artifact/' + encodeURIComponent(file)
+    await getLoadFn(plugin).call(createMockContext(), id)
+
+    const invalidated: unknown[] = []
+    const artifactModule = { id }
+    const environment = {
+      moduleGraph: {
+        getModuleById: (moduleId: string) => (moduleId === id ? artifactModule : undefined),
+        invalidateModule: (module: unknown) => invalidated.push(module),
+      },
+    }
+    const hotUpdate = plugin.vite?.hotUpdate
+    if (typeof hotUpdate !== 'function') throw new Error('hotUpdate hook not found')
+    const update = (changed: string): unknown =>
+      Reflect.apply(hotUpdate, { environment }, [{ file: changed, modules: [] }])
+
+    expect(update(path.resolve(import.meta.dir, 'debug.log'))).toBeUndefined()
+    expect(invalidated).toEqual([])
+
+    expect(update(file)).toEqual([artifactModule])
+    expect(invalidated).toEqual([artifactModule])
+  })
+})
 
 describe('unpluginFactory', () => {
   const meta = { framework: 'vite' as const, versions: {} }

@@ -125,6 +125,35 @@ describe('SendGrid adapter', () => {
     })
   })
 
+  test('drops repeated recipients and an empty text part, which SendGrid rejects', async () => {
+    const requests: { input: string; init: SendGridFetchInit }[] = []
+    const fetchImplementation: SendGridFetch = async (input, init) => {
+      requests.push({ input, init })
+      return new Response('', { headers: { 'x-message-id': 'msg-id' }, status: 202 })
+    }
+
+    await SendGridAdapter({ apiKey: 'SG.test', fetch: fetchImplementation }).send({
+      bcc: ['Copy@Example.com', 'hidden@example.com'],
+      cc: ['copy@example.com', 'USER@example.com'],
+      from: 'sender@example.com',
+      html: '<p>Hello</p>',
+      subject: 'Duplicates',
+      text: '',
+      to: ['user@example.com', 'User@example.com'],
+    })
+
+    expect(JSON.parse(String(requests[0]?.init.body)) as unknown).toMatchObject({
+      content: [{ type: 'text/html', value: '<p>Hello</p>' }],
+      personalizations: [
+        {
+          bcc: [{ email: 'hidden@example.com' }],
+          cc: [{ email: 'copy@example.com' }],
+          to: [{ email: 'user@example.com' }],
+        },
+      ],
+    })
+  })
+
   test('reports the required to recipient for cc-only messages', async () => {
     const receipt = await SendGridAdapter({
       apiKey: 'SG.test',

@@ -29,6 +29,32 @@ describe('expandShortHex', () => {
 })
 
 describe('ensureSixHex', () => {
+  test('leaves short hex text inside CSS strings alone', () => {
+    expect(
+      ensureSixHex(
+        `<style>.o::before{content:"Order #123";color:#abc}.q{content:'#fff \\' #abc'}</style>`,
+      ),
+    ).toBe(
+      `<style>.o::before{content:"Order #123";color:#aabbcc}.q{content:'#fff \\' #abc'}</style>`,
+    )
+  })
+
+  test('leaves character references in style attributes alone', () => {
+    expect(ensureSixHex('<p style="content:&#160;;color:#abc;quotes:&#x201C;">x</p>')).toBe(
+      '<p style="content:&#160;;color:#aabbcc;quotes:&#x201C;">x</p>',
+    )
+  })
+
+  test('expands only attributes named style', () => {
+    expect(
+      ensureSixHex(
+        `<img alt="Use style='color:#abc'" data-style="color:#abc" STYLE='color:#abc' style=color:#def>`,
+      ),
+    ).toBe(
+      `<img alt="Use style='color:#abc'" data-style="color:#abc" STYLE='color:#aabbcc' style=color:#ddeeff>`,
+    )
+  })
+
   test('expands hex inside style attributes', () => {
     expect(ensureSixHex('<p style="color:#abc">Hi</p>')).toBe('<p style="color:#aabbcc">Hi</p>')
   })

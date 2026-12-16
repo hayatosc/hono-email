@@ -1,4 +1,5 @@
 import { preserveOneShotStreams, resolveEmailAttachments } from '../attachment'
+import { sendHttpProviderEmail, type HttpProvider } from '../http-provider'
 import type {
   EmailAdapter,
   EmailAddress,
@@ -8,26 +9,14 @@ import type {
   EmailSendOptions,
   SendEmailReceipt,
 } from '../index'
-import { formatEmailAddress, toAddressList, validateEmailHeaders } from '../message'
 import {
-  collectProviderRecipients as collectRecipients,
-  failedReceipt,
-  getProviderRecipientError,
-  requireProviderRecipientError,
-} from '../provider'
-import {
-  EmailValidationError,
-  bytesToBase64,
-  classifyFetchError,
-  getAbortReasonMessage,
-  fetchWithTimeoutAndRetry,
-  isPermanentProviderFailure,
-  parseJsonBody,
-  parseRetryAfterMs,
-  readResponseBody,
-  resolveAdapterFetch,
-  validateApiBaseUrl,
-} from '../utils'
+  formatEmailAddress,
+  toAddressList,
+  validateEmailHeaders,
+  resolveMessageHeaders,
+} from '../message'
+import { requireProviderRecipientError } from '../provider'
+import { EmailValidationError, bytesToBase64 } from '../utils'
 import type { RequestRetryOptions } from '../utils'
 
 export type {
@@ -80,7 +69,6 @@ export type MailgunErrorResponse = {
 }
 
 const DEFAULT_API_BASE_URL = 'https://api.mailgun.net'
-const DEFAULT_USER_AGENT = 'hono-email'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
@@ -158,7 +146,7 @@ const buildFormData = async (
   form.append('subject', message.subject)
   form.append('text', message.text)
   form.append('html', message.html)
-  appendCustomHeaders(form, message.headers)
+  appendCustomHeaders(form, resolveMessageHeaders(message))
   appendReplyTo(form, message.replyTo)
 
   const attachments = await resolveEmailAttachments(message.attachments, options.limits)
@@ -198,95 +186,36 @@ const buildAuthorizationHeader = (apiKey: string): string =>
  * })
  * ```
  */
-export const MailgunAdapter = (options: MailgunAdapterOptions): EmailAdapter =>
-  preserveOneShotStreams({
-    async send(message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> {
-      const recipients = collectRecipients(message)
-      const recipientError = getProviderRecipientError(message, recipients)
-      if (recipientError !== undefined) {
-        return failedReceipt([recipientError], {
-          category: 'validation',
-          permanent: true,
-        })
+export const MailgunAdapter = (options: MailgunAdapterOptions): EmailAdapter => {
+  const provider: HttpProvider<FormData> = {
+    name: 'Mailgun',
+    defaultApiBaseUrl: DEFAULT_API_BASE_URL,
+    options,
+    buildRequest: async (message) => ({
+      path: `/v3/${encodeURIComponent(options.domain)}/messages`,
+      body: await buildFormData(message, options),
+      headers: { Authorization: buildAuthorizationHeader(options.apiKey) },
+    }),
+    readResponse: (response, data, body) => {
+      if (response.ok && isMailgunSuccessResponse(data)) {
+        return { accepted: true, messageId: data.id, response: data.message }
       }
-
-      if (sendOptions?.signal?.aborted) {
-        return failedReceipt([getAbortReasonMessage(sendOptions.signal)], {
-          category: 'timeout',
-          permanent: false,
-          rejected: recipients,
-        })
-      }
-
-      let form: FormData
-      try {
-        form = await buildFormData(message, options)
-      } catch (error) {
-        return failedReceipt([error instanceof Error ? error.message : String(error)], {
-          cause: error,
-          rejected: recipients,
-          ...classifyFetchError(error),
-        })
-      }
-
-      try {
-        const fetchImplementation = resolveAdapterFetch(options.fetch, 'MailgunAdapter')
-        const apiBaseUrl = options.apiBaseUrl ?? DEFAULT_API_BASE_URL
-        validateApiBaseUrl(apiBaseUrl, 'Mailgun')
-        const domain = encodeURIComponent(options.domain)
-        const retry = sendOptions?.retry !== undefined ? sendOptions.retry : options.retry
-        const signal = sendOptions?.signal
-        const response = await fetchWithTimeoutAndRetry(
-          fetchImplementation,
-          `${apiBaseUrl.replace(/\/$/u, '')}/v3/${domain}/messages`,
-          {
-            body: form,
-            headers: {
-              Authorization: buildAuthorizationHeader(options.apiKey),
-              'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
-            },
-            method: 'POST',
-            ...(signal !== undefined ? { signal } : {}),
-          },
-          {
-            ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
-            ...(retry !== undefined ? { retry } : {}),
-          },
-        )
-        const body = await readResponseBody(response)
-        const data = parseJsonBody(body)
-
-        if (!response.ok || !isMailgunSuccessResponse(data)) {
-          // Mailgun's error document is `{ message }` and does not include `id`. A 2xx body that
-          // is neither that document nor `{ id, message }` may already have been accepted.
-          const explicitError =
-            isRecord(data) && typeof data.message === 'string' && typeof data.id !== 'string'
-          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-          return failedReceipt([asErrorMessage(data, response, body)], {
-            category: 'provider',
-            code: response.status,
-            permanent: isPermanentProviderFailure(response.status, response.ok && !explicitError),
-            rejected: recipients,
-            response: body,
-            ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-          })
-        }
-
-        return {
-          successful: true,
-          accepted: recipients,
-          messageId: data.id,
-          rejected: [],
-          response: data.message,
-        }
-      } catch (error) {
-        return failedReceipt([error instanceof Error ? error.message : String(error)], {
-          cause: error,
-          rejected: recipients,
-          ...classifyFetchError(error),
-        })
+      // Mailgun's error document is `{ message }` and does not include `id`. A 2xx body that
+      // is neither that document nor `{ id, message }` may already have been accepted.
+      const explicitError =
+        isRecord(data) && typeof data.message === 'string' && typeof data.id !== 'string'
+      return {
+        accepted: false,
+        errorMessages: [asErrorMessage(data, response, body)],
+        unconfirmed: response.ok && !explicitError,
       }
     },
+  }
+
+  return preserveOneShotStreams({
+    send: (message: EmailMessage, sendOptions?: EmailSendOptions): Promise<SendEmailReceipt> =>
+      sendHttpProviderEmail(provider, message, sendOptions),
   })
+}
 
 export default MailgunAdapter

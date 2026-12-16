@@ -105,6 +105,15 @@ describe('i18n (LocaleContext, useLocale, createTranslator)', () => {
     expect(t('de')).toEqual({ title: 'Welcome' })
   })
 
+  it('createTranslator ignores Object.prototype members as locales', () => {
+    const en = { greeting: 'Hello' }
+    const t = createTranslator({ en })
+
+    for (const locale of ['constructor', 'toString', '__proto__', 'valueOf-XX']) {
+      expect(t(locale)).toBe(en)
+    }
+  })
+
   it('createTranslator respects custom defaultLocale', () => {
     const t = createTranslator(
       {
@@ -141,5 +150,58 @@ describe('i18n (LocaleContext, useLocale, createTranslator)', () => {
     })
 
     expect(() => t('fr')).toThrow('Translation catalog for defaultLocale "en" not found')
+  })
+
+  it('Html takes its lang from the render locale unless lang is given', async () => {
+    const plain = await render(
+      <Html>
+        <Body />
+      </Html>,
+    )
+    const localized = await render(
+      <Html>
+        <Body />
+      </Html>,
+      { locale: 'ja' },
+    )
+    const explicit = await render(
+      <Html lang="fr">
+        <Body />
+      </Html>,
+      { locale: 'ja' },
+    )
+
+    expect(plain.html).toContain('<html lang="en">')
+    expect(localized.html).toContain('<html lang="ja">')
+    expect(explicit.html).toContain('<html lang="fr">')
+  })
+
+  it('createTranslator matches locales case-insensitively, preferring an exact key', () => {
+    const t = createTranslator({
+      en: { hello: 'Hello' },
+      'pt-BR': { hello: 'Olá' },
+      ja: { hello: 'こんにちは' },
+      JA: { hello: 'exact JA' },
+    })
+
+    expect(t('pt-br').hello).toBe('Olá')
+    expect(t('PT-BR').hello).toBe('Olá')
+    expect(t('Ja-JP').hello).toBe('こんにちは')
+    expect(t('JA').hello).toBe('exact JA')
+    expect(t('constructor').hello).toBe('Hello')
+  })
+
+  it('createTranslator drops subtags one at a time before the language', () => {
+    const t = createTranslator({
+      en: { hello: 'Hello' },
+      zh: { hello: '你好' },
+      'zh-Hant': { hello: '妳好' },
+      'pt-BR': { hello: 'Olá' },
+    })
+
+    expect(t('zh-Hant-TW').hello).toBe('妳好')
+    expect(t('zh-Hans-CN').hello).toBe('你好')
+    expect(t('zh-Hant-x-private').hello).toBe('妳好')
+    expect(t('pt_BR').hello).toBe('Olá')
   })
 })

@@ -410,3 +410,179 @@ test('repo invariants reject a nested packageManager that drifts from mise.toml'
       'examples/node-smtp/package.json packageManager is "bun@1.3.12" but mise.toml pins bun 1.4.5. Set packageManager to "bun@1.4.5".',
     )
   }))
+
+const docsAndTests = join(root, 'tools/lint/check-docs-and-tests.mjs')
+
+async function runDocsAndTests(cwd: string, files: Record<string, string>) {
+  for (const [path, content] of Object.entries(files)) {
+    await Bun.write(join(cwd, path), content)
+  }
+  Bun.spawnSync(['git', 'init', '--quiet'], { cwd })
+  return Bun.spawnSync([process.execPath, docsAndTests], { cwd })
+}
+
+const corePackage = JSON.stringify({
+  name: 'hono-email',
+  exports: {
+    '.': './dist/index.mjs',
+    './smtp': './dist/smtp.mjs',
+    './smtp/*': './dist/smtp/*.mjs',
+  },
+})
+
+test('docs-and-tests check accepts exported imports and tested modules', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/render.ts': 'export const render = 1\n',
+      'packages/core/src/render.test.ts': '',
+      'packages/core/src/types.ts': 'export type A = 1\n',
+      'README.md': "import { render } from 'hono-email'\nimport x from 'hono-email/smtp/node'\n",
+    })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('docs-and-tests check rejects a documented subpath that is not exported', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'docs/page.mdx': "text\nimport { X } from 'hono-email/missing'\n",
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain(
+      `docs/page.mdx:2: "hono-email/missing" is not in hono-email's package.json exports.`,
+    )
+  }))
+
+test('docs-and-tests check rejects an untested module and a stale allowlist entry', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/new-module.ts': 'export const value = 1\n',
+      'tools/lint/untested-modules.txt': 'packages/core/src/deleted.ts\n',
+    })
+    expect(result.exitCode).toBe(1)
+    const stderr = result.stderr.toString()
+    expect(stderr).toContain(
+      'packages/core/src/new-module.ts: add a colocated new-module.test.ts(x)',
+    )
+    expect(stderr).toContain('packages/core/src/deleted.ts no longer exists')
+  }))
+
+test('docs-and-tests check accepts a shared colocated test that imports the module', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/vite.ts': 'export default 1\n',
+      'packages/core/src/entries.test.ts': "await import('./vite')\n",
+      'packages/core/src/webpack.ts': 'export default 1\n',
+      'packages/core/src/types-only.test.ts':
+        "import type { X } from './webpack'\nimport type {\n  Y,\n} from './webpack'\n",
+    })
+    expect(result.exitCode).toBe(1)
+    const stderr = result.stderr.toString()
+    expect(stderr).not.toContain('src/vite.ts')
+    expect(stderr).toContain('packages/core/src/webpack.ts: add a colocated')
+  }))
+
+test('docs-and-tests check ignores a tracked doc deleted from the work tree', () =>
+  withFixture(async (cwd) => {
+    await Bun.write(join(cwd, 'docs/gone.md'), '# Gone\n')
+    Bun.spawnSync(['git', 'init', '--quiet'], { cwd })
+    Bun.spawnSync(['git', 'add', 'docs/gone.md'], { cwd })
+    await rm(join(cwd, 'docs/gone.md'))
+    const result = Bun.spawnSync([process.execPath, docsAndTests], { cwd })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('docs-and-tests check counts a runtime test that imports the module', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/platform/node.ts': 'export default 1\n',
+      'packages/core/src/platform/deno.ts': 'export default 1\n',
+      'runtime-tests/node/node.test.ts':
+        "import Node from '../../packages/core/src/platform/node.ts'\nimport type D from '../../packages/core/src/platform/deno'\n",
+    })
+    const stderr = result.stderr.toString()
+    expect(stderr).not.toContain('platform/node.ts')
+    expect(stderr).toContain('packages/core/src/platform/deno.ts: add a colocated')
+  }))
+
+test('docs-and-tests check counts a test of a pure barrel for its re-exported modules', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/ui/a.ts': 'export const a = 1\n',
+      'packages/core/src/ui/b.ts': 'export const b = 1\n',
+      'packages/core/src/ui/index.ts': "export * from './a'\nexport { b } from './b'\n",
+      'packages/core/src/ui/index.test.ts': "import { a } from '.'\n",
+    })
+    const stderr = result.stderr.toString()
+    expect(stderr).not.toContain('ui/a.ts')
+    expect(stderr).toContain('packages/core/src/ui/b.ts: add a colocated')
+  }))
+
+test('docs-and-tests check allows source folders named plan', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, {
+      'packages/core/package.json': corePackage,
+      'packages/core/src/plan/index.ts': 'export const value = 1\n',
+      'packages/core/src/plan/index.test.ts': "import { value } from './index'\n",
+    })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.exitCode).toBe(0)
+  }))
+
+test('docs-and-tests check rejects tracked plan folders', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocsAndTests(cwd, { 'docs/plans/next.md': '# Next\n' })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString()).toContain('docs/plans/next.md: plan and archive folders')
+  }))
+
+const docTypes = join(root, 'tools/lint/check-doc-types.mjs')
+
+async function runDocTypes(cwd: string, files: Record<string, string>) {
+  for (const [path, content] of Object.entries(files)) {
+    await Bun.write(join(cwd, path), content)
+  }
+  Bun.spawnSync(['git', 'init', '--quiet'], { cwd })
+  return Bun.spawnSync([process.execPath, docTypes], { cwd })
+}
+
+const receiptSource =
+  'export type Receipt = EmailSendOptions & {\n  /** Shown in docs. */\n  ok: boolean\n  code?: number\n  retry?: boolean\n}\n'
+
+test('doc-types check reports keys missing from or added to a restated source type', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocTypes(cwd, {
+      'packages/core/src/email.ts': receiptSource,
+      'docs/api.mdx':
+        '```ts\ntype Receipt = {\n  ok: boolean\n  extra?: string\n  retry?: boolean\n}\ntype LocalExample = { anything: 1 }\n```\n',
+    })
+    expect(result.exitCode).toBe(1)
+    const stderr = result.stderr.toString()
+    expect(stderr).toContain(
+      'docs/api.mdx: type Receipt is missing "code", which the source type has.',
+    )
+    expect(stderr).toContain(
+      'docs/api.mdx: type Receipt lists "extra", which the source type does not have.',
+    )
+    expect(stderr).not.toContain('LocalExample')
+  }))
+
+test('doc-types check accepts listed gaps and rejects stale ones', () =>
+  withFixture(async (cwd) => {
+    const result = await runDocTypes(cwd, {
+      'packages/core/src/email.ts': receiptSource,
+      'docs/api.mdx': '```ts\ntype Receipt = EmailSendOptions & {\n  ok: boolean\n}\n```\n',
+      'tools/lint/doc-type-gaps.txt': '# held\nReceipt.code\nReceipt.retry\nReceipt.ok\n',
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.toString().trim()).toBe(
+      'tools/lint/doc-type-gaps.txt: Receipt.ok is no longer a gap; remove it.',
+    )
+  }))

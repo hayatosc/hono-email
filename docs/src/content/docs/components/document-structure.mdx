@@ -15,7 +15,7 @@ import { Html, Head, Body, Preview } from 'hono-email'
 
 ## `<Html>`
 
-Root email document wrapper. Accepts all standard `<html>` attributes.
+Root email document wrapper. Accepts all standard `<html>` attributes. Without `lang`, it uses the locale passed to `render({ locale })` (or `LocaleProvider`), and `'en'` when none is set.
 
 ```tsx
 <Html lang="en">

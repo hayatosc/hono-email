@@ -554,6 +554,138 @@ describe('sendEmail over SMTP', () => {
     expect(mock.connectCount()).toBe(2)
   })
 
+  test('keeps a delivered receipt when retiring the connection afterwards fails', async () => {
+    const mock = createMockConnector(async (server) => {
+      await server.writeResponse('220 smtp.example.com ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 smtp.example.com\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 Accepted\r\n')
+      await server.readLine()
+      await server.writeResponse('354 Continue\r\n')
+      await server.readData()
+      await server.writeResponse('250 queued\r\n')
+      await server.readLine()
+      await server.writeResponse('221 Bye\r\n')
+    })
+    const connect = mock.connector.connect.bind(mock.connector)
+    const connector: SmtpConnector = {
+      ...mock.connector,
+      connect: async (...args) => {
+        const socket = await connect(...args)
+        return {
+          ...socket,
+          close: async () => {
+            await socket.close?.()
+            throw new Error('ECONNRESET while closing')
+          },
+        }
+      },
+    }
+    const smtp = new SmtpTransport({
+      connector,
+      hostname: 'smtp.example.com',
+      pool: { maxMessages: 1 },
+      port: 465,
+      secure: true,
+    })
+
+    const receipt = await smtp.send(createEmailMessage('Only', 'first@example.com'))
+    await smtp.close()
+    await mock.wait()
+
+    expect(receipt.successful).toBe(true)
+  })
+
+  test('opens a new pooled connection when the idle one was closed by the server', async () => {
+    const mock = createMockConnector(async (server, connectionIndex) => {
+      await server.writeResponse('220 smtp.example.com ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 smtp.example.com\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 Accepted\r\n')
+      await server.readLine()
+      await server.writeResponse('354 Continue\r\n')
+      await server.readData()
+      await server.writeResponse(`250 queued ${connectionIndex}\r\n`)
+      if (connectionIndex === 2) {
+        await server.readLine()
+        await server.writeResponse('221 Bye\r\n')
+      }
+    })
+    const serverClosed = createDeferred<void>()
+    const connect = mock.connector.connect.bind(mock.connector)
+    let connections = 0
+    const connector: SmtpConnector = {
+      ...mock.connector,
+      connect: async (...args) => {
+        const socket = await connect(...args)
+        connections += 1
+        return connections === 1 ? { ...socket, closed: serverClosed.promise } : socket
+      },
+    }
+    const smtp = new SmtpTransport({
+      connector,
+      hostname: 'smtp.example.com',
+      port: 465,
+      secure: true,
+    })
+
+    const first = await smtp.send(createEmailMessage('First', 'first@example.com'))
+    serverClosed.resolve()
+    await serverClosed.promise
+    const second = await smtp.send(createEmailMessage('Second', 'second@example.com'))
+    await smtp.close()
+    await mock.wait()
+
+    expect(first).toMatchObject({ successful: true, response: '250 queued 1' })
+    expect(second).toMatchObject({ successful: true, response: '250 queued 2' })
+  })
+
+  test('drops an idle pooled connection after the server announces 421 without a closed promise', async () => {
+    const mock = createMockConnector(async (server, connectionIndex) => {
+      await server.writeResponse('220 smtp.example.com ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 smtp.example.com\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 Accepted\r\n')
+      await server.readLine()
+      await server.writeResponse('354 Continue\r\n')
+      await server.readData()
+      await server.writeResponse(`250 queued ${connectionIndex}\r\n`)
+      if (connectionIndex === 1) {
+        await server.writeResponse('421 4.4.2 idle timeout\r\n')
+      } else {
+        await server.readLine()
+        await server.writeResponse('221 Bye\r\n')
+      }
+    })
+    const smtp = new SmtpTransport({
+      connector: mock.connector,
+      hostname: 'smtp.example.com',
+      port: 465,
+      secure: true,
+    })
+
+    const first = await smtp.send(createEmailMessage('First', 'first@example.com'))
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10)
+    })
+    const second = await smtp.send(createEmailMessage('Second', 'second@example.com'))
+    await smtp.close()
+    await mock.wait()
+
+    expect(first).toMatchObject({ successful: true, response: '250 queued 1' })
+    expect(second).toMatchObject({ successful: true, response: '250 queued 2' })
+    expect(mock.connectCount()).toBe(2)
+  })
+
   test('uses multiple SMTP sessions up to pool maxConnections', async () => {
     const firstDataRead = createDeferred<void>()
     const releaseFirstResponse = createDeferred<void>()
@@ -1098,8 +1230,8 @@ describe('sendEmail over SMTP', () => {
 
     expect(receipt.successful).toBe(true)
     expect(data.startsWith('DKIM-Signature: ')).toBe(true)
-    expect(data).toContain(' d=example.com;')
-    expect(data).toContain(' s=test;')
+    expect(data).toMatch(/\sd=example\.com;/)
+    expect(data).toMatch(/\ss=test;/)
     expect(data).toContain(`${CRLF}From: sender@example.com`)
   })
 
@@ -1147,8 +1279,8 @@ describe('sendEmail over SMTP', () => {
     await mock.wait()
 
     expect(receipt.successful).toBe(true)
-    expect(data).toContain(' d=message.example.com;')
-    expect(data).toContain(' s=message;')
+    expect(data).toMatch(/\sd=message\.example\.com;/)
+    expect(data).toMatch(/\ss=message;/)
     expect(data).not.toContain('transport.example.com')
   })
 
@@ -1252,8 +1384,9 @@ describe('sendEmail over SMTP', () => {
       expect(data).not.toContain('DKIM-Signature: ')
     } else {
       expect(data).toStartWith('DKIM-Signature: ')
-      expect(data).toContain(` d=${expectedDomain};`)
-      expect(data).toContain(` s=${expectedSelector};`)
+      // DKIM tags may start a folded line, so any whitespace may precede them.
+      expect(data).toMatch(new RegExp(`\\sd=${expectedDomain.replaceAll('.', '\\.')};`))
+      expect(data).toMatch(new RegExp(`\\ss=${expectedSelector};`))
       expect(data.match(/^DKIM-Signature:/gm)).toHaveLength(1)
     }
   })
@@ -1300,8 +1433,8 @@ describe('sendEmail over SMTP', () => {
     expect(firstReceipt.successful).toBe(true)
     expect(secondReceipt.successful).toBe(true)
     expect(messages).toHaveLength(2)
-    expect(messages[0]).toContain(' d=send.example.com;')
-    expect(messages[1]).toContain(' d=transport.example.com;')
+    expect(messages[0]).toMatch(/\sd=send\.example\.com;/)
+    expect(messages[1]).toMatch(/\sd=transport\.example\.com;/)
     expect(message).not.toHaveProperty('dkim')
     expect(mock.connectCount()).toBe(1)
   })
@@ -1575,6 +1708,46 @@ describe('sendEmail over SMTP', () => {
       errorMessages: ['Operation aborted in-flight'],
     })
 
+    await smtp.close()
+  })
+
+  test('reports an abort after the message body was written as permanent', async () => {
+    const mock = createMockConnector(async (server) => {
+      try {
+        await server.writeResponse('220 smtp.example.com ready\r\n')
+        await server.readLine()
+        await server.writeResponse('250 smtp.example.com\r\n')
+        await server.readLine()
+        await server.writeResponse('250 Sender ok\r\n')
+        await server.readLine()
+        await server.writeResponse('250 Recipient ok\r\n')
+        await server.readLine()
+        await server.writeResponse('354 Start mail input\r\n')
+        await server.readData()
+        // The server may queue the message but its 250 never arrives before the abort.
+        await Bun.sleep(150)
+      } catch {}
+    })
+    const smtp = new SmtpTransport({
+      connector: mock.connector,
+      hostname: 'smtp.example.com',
+      port: 25,
+      secure: false,
+    })
+
+    const controller = new AbortController()
+    const sendPromise = smtp.send(createEmailMessage('Late abort', 'recipient@example.com'), {
+      signal: controller.signal,
+    })
+    setTimeout(() => {
+      controller.abort(new DOMException('Timed out waiting for 250', 'TimeoutError'))
+    }, 50)
+
+    expect(await sendPromise).toMatchObject({
+      successful: false,
+      category: 'timeout',
+      permanent: true,
+    })
     await smtp.close()
   })
 
@@ -1881,5 +2054,129 @@ describe('sendEmail over SMTP', () => {
     await mock.wait()
 
     expect(mock.connectCount()).toBe(1)
+  })
+})
+
+describe('SMTP reply contract', () => {
+  // Answers whatever the client sends after the scripted part (RSET, QUIT) until QUIT.
+  // After a failure the client discards the session, so a closed stream also ends it.
+  const drain = async (server: MockSmtpServer): Promise<void> => {
+    while (true) {
+      const line = await server.readLine().catch(() => undefined)
+      if (line === undefined) return
+      if (line === 'QUIT') {
+        await server.writeResponse('221 Bye\r\n')
+        return
+      }
+      await server.writeResponse('250 OK\r\n')
+    }
+  }
+
+  const greet = async (server: MockSmtpServer, ehlo = '250 smtp.example.com\r\n') => {
+    await server.writeResponse('220 smtp.example.com ready\r\n')
+    await server.readLine()
+    await server.writeResponse(ehlo)
+  }
+
+  const run = async (
+    script: (server: MockSmtpServer) => Promise<void>,
+    message: Partial<EmailMessage> = {},
+    auth?: { username: string; password: string },
+  ) => {
+    const mock = createMockConnector(script)
+    const smtp = new SmtpTransport({
+      connector: mock.connector,
+      hostname: 'smtp.example.com',
+      port: 465,
+      secure: true,
+      ...(auth !== undefined ? { auth } : {}),
+    })
+    const receipt = await smtp.send({ ...createEmailMessage('Hello'), ...message })
+    await smtp.close()
+    await mock.wait()
+    return { receipt }
+  }
+
+  test.each([
+    ['550', true],
+    ['451', false],
+  ])('a %s reply to MAIL FROM fails without sending RCPT', async (code, permanent) => {
+    const seen: string[] = []
+    const { receipt } = await run(async (server) => {
+      await greet(server)
+      seen.push(await server.readLine())
+      await server.writeResponse(`${code} sender refused\r\n`)
+      await drain(server)
+      seen.push(...server.commands)
+    })
+
+    expect(seen[0]).toStartWith('MAIL FROM:<sender@example.com>')
+    expect(seen.some((line) => line.startsWith('RCPT TO'))).toBe(false)
+    expect(receipt).toMatchObject({
+      successful: false,
+      category: 'smtp',
+      code: Number(code),
+      permanent,
+      // SMTP lists only recipients refused at RCPT TO; none were.
+      rejected: [],
+    })
+  })
+
+  test.each([
+    ['554', true],
+    ['452', false],
+  ])('a %s reply after the message data fails with that code', async (code, permanent) => {
+    const { receipt } = await run(async (server) => {
+      await greet(server)
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      expect(await server.readLine()).toBe('DATA')
+      await server.writeResponse('354 Go ahead\r\n')
+      await server.readData()
+      await server.writeResponse(`${code} message refused\r\n`)
+      await drain(server)
+    })
+
+    expect(receipt).toMatchObject({ successful: false, code: Number(code), permanent })
+  })
+
+  test('a 554 reply to DATA itself fails before any message data is sent', async () => {
+    const { receipt } = await run(async (server) => {
+      await greet(server)
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      await server.readLine()
+      await server.writeResponse('250 OK\r\n')
+      expect(await server.readLine()).toBe('DATA')
+      await server.writeResponse('554 no valid recipients\r\n')
+      await drain(server)
+    })
+
+    expect(receipt).toMatchObject({ successful: false, code: 554, permanent: true })
+  })
+
+  test('a 535 reply to AUTH during send fails without MAIL FROM', async () => {
+    const seen: string[] = []
+    const { receipt } = await run(
+      async (server) => {
+        await greet(server, '250 AUTH PLAIN\r\n')
+        seen.push(await server.readLine())
+        await server.writeResponse('535 Authentication failed\r\n')
+        // The client may close without QUIT after a failed login.
+        await drain(server)
+        seen.push(...server.commands)
+      },
+      {},
+      { username: 'user', password: 'pass' },
+    )
+
+    expect(seen[0]).toStartWith('AUTH PLAIN')
+    expect(seen.some((line) => line.startsWith('MAIL FROM'))).toBe(false)
+    expect(receipt).toMatchObject({ successful: false, code: 535, permanent: true })
+    if (!receipt.successful) {
+      expect(receipt.errorMessages.join(' ')).not.toContain('AHVzZXIAcGFzcw')
+    }
   })
 })

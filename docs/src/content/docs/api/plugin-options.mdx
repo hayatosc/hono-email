@@ -25,7 +25,7 @@ export type EmailTailwindPluginOptions = {
 
 **Type:** `string`
 
-Path to a custom Tailwind Configuration file (e.g., `'./tailwind.config.js'`). If omitted, the plugin resolves config files from the workspace root automatically.
+Path to a Tailwind JavaScript config file (e.g., `'./tailwind.config.js'`), resolved from the project root and loaded with `@config`. If omitted, no config file is loaded; the plugin does not search for one.
 
 #### `css` <Badge text="Optional" variant="note" size="small" />
 
@@ -39,11 +39,11 @@ Additional raw CSS appended to the generated Tailwind CSS artifacts. Useful for 
 
 Specifies the package names containing the `<Tailwind>` component that the plugin should scan for transformation. Defaults to `['hono-email']`.
 
-#### `runtimeModuleSpecifier` <Badge text="Optional" variant="note" size="small" />
+#### `runtimeModuleSpecifier` <Badge text="Deprecated" variant="caution" size="small" />
 
 **Type:** `string`
 
-Specifies a custom module path for importing runtime helpers injected by the plugin. Primarily used for advanced monorepo setups or testing.
+Ignored. Artifacts are serialized at build time, so the plugin no longer imports a runtime helper. Kept only so existing configs still type-check.
 
 #### `safelist` <Badge text="Optional" variant="note" size="small" />
 

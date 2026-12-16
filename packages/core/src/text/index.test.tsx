@@ -4,11 +4,64 @@ import { Body, Button, Html, Preview, render, Text } from '../index'
 import { renderPlainText } from './index'
 
 describe('plain text HTML boundaries', () => {
+  test('an ordered item value sets its number and the ones after it', () => {
+    expect(
+      renderPlainText('<ol><li>a</li><li value="5">b</li><li>c</li><li value="x">d</li></ol>'),
+    ).toBe('1. a\n5. b\n6. c\n7. d')
+  })
+
+  test('trims link hrefs and keeps only the label for an empty href', () => {
+    const html = '<p><a href="">Home</a> <a href="  https://example.com/a  ">Go</a></p>'
+
+    expect(renderPlainText(html)).toBe('Home Go (https://example.com/a)')
+    expect(renderPlainText(html, { linkFormat: 'href-only' })).toBe('Home https://example.com/a')
+    expect(renderPlainText('<p><a href=" ">Home</a></p>')).toBe('Home')
+  })
+
   test.each([
     '<p title="1 > 0 <h1>attribute heading</h1>">Body</p>',
     "<p title='1 > 0 <img alt=attribute-image>'>Body</p>",
   ])('does not expose quoted attribute markup in %s', (html) => {
     expect(renderPlainText(html)).toBe('Body')
+  })
+
+  test('keeps private-use marker characters in text linear and out of heading casing', () => {
+    const noise = '\uE000'.repeat(40_000)
+    const started = performance.now()
+    const text = renderPlainText(`<p>hello ${noise}world</p><h1>Title</h1>`)
+
+    expect(performance.now() - started).toBeLessThan(500)
+    expect(text).toStartWith(`hello ${noise}world`)
+    expect(text).toEndWith('TITLE')
+  })
+
+  test('keeps the body when the optional </head> is left out', () => {
+    expect(
+      renderPlainText(
+        '<html><head><title>T</title><meta charset="utf-8"><body><p>Hello</p></body></html>',
+      ),
+    ).toBe('Hello')
+  })
+
+  test('leaves out the document head and title', () => {
+    expect(
+      renderPlainText(
+        '<html><head><title>Subject line</title><meta charset="utf-8"></head><body><p>Body</p></body></html>',
+      ),
+    ).toBe('Body')
+  })
+
+  test('collapses a long whitespace run without a newline in linear time', () => {
+    // A quadratic pass needs tens of seconds here and trips the default test timeout.
+    expect(renderPlainText(`<p>a${' '.repeat(100_000)}b</p>`)).toBe('a b')
+  })
+
+  test('keeps <pre> whitespace and drops source indentation elsewhere', () => {
+    expect(
+      renderPlainText(
+        '<body>\n  <p>\n    Hello\n    world\n  </p>\n  <pre>\nline 1\n    indented &amp; kept\n</pre>After</body>',
+      ),
+    ).toBe('Hello world\n\nline 1\n    indented & kept\n\nAfter')
   })
 
   test('reads link and image attributes after quoted greater-than signs', () => {
@@ -83,6 +136,31 @@ describe('plain text HTML boundaries', () => {
 describe('plain text formatting compatibility', () => {
   const html =
     '<h2>Account <em>summary</em></h2><p>Hello <a href="https://example.com"><strong>world</strong></a><br>Next</p><ul><li>One</li><li>Two<img alt="!"></li></ul><hr>'
+
+  test('separates table cells and rows', () => {
+    expect(
+      renderPlainText(
+        '<table><tr><th>Name</th><th>Value</th></tr><tr><td>Plan</td><td>Pro</td></tr></table>',
+      ),
+    ).toBe('Name Value\nPlan Pro')
+  })
+
+  test.each([
+    ['<ol><li>One</li><li>Two</li></ol>', '1. One\n2. Two'],
+    ['<ol start="3"><li>C</li><li>D</li></ol>', '3. C\n4. D'],
+    ['<ol start="x"><li>A</li></ol>', '1. A'],
+    ['<ol reversed><li>A</li><li>B</li></ol>', '- A\n- B'],
+    ['<ol><li>A<ul><li>x</li></ul></li><li>B</li></ol>', '1. A\n- x\n2. B'],
+    ['<ul><li>A<ol><li>x</li><li>y</li></ol></li></ul>', '- A\n1. x\n2. y'],
+  ])('numbers ordered list items: %s', (html, expected) => {
+    expect(renderPlainText(html)).toBe(expected)
+  })
+
+  test('starts a block that follows a list on its own line', () => {
+    expect(renderPlainText('<ul><li>One</li><li>Two</li></ul><div>After</div>')).toBe(
+      '- One\n- Two\nAfter',
+    )
+  })
 
   test('preserves default headings, lists, links, images, and separators', () => {
     expect(renderPlainText(html)).toBe(
@@ -204,6 +282,27 @@ describe('plain text formatting compatibility', () => {
 })
 
 describe('render output', () => {
+  test('applies the documented text options through render()', async () => {
+    const { text } = await render(
+      <Html>
+        <Body>
+          <p>a</p>
+          <hr />
+          <ul>
+            <li>x</li>
+          </ul>
+          <img src="https://example.com/a.png" alt="Logo" />
+        </Body>
+      </Html>,
+      {
+        onWarning: 'silent',
+        text: { hrSeparator: '***', listBullet: '*', includeImageAlt: false },
+      },
+    )
+
+    expect(text).toBe('a\n\n***\n\n* x')
+  })
+
   test('returns plain text with render options', async () => {
     const { text } = await render(
       <Html>

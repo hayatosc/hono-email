@@ -1,15 +1,19 @@
 import { collectCssDeclarations } from '../css/csstree'
 import { rawTextElement, tokenizeHtml, type HtmlTagToken } from '../html-tokenizer'
 
+// String literals (`content: "Order #123"`) and character references (`&#160;` in a style
+// attribute) are matched first so the text and digits inside them are not read as colors.
 const SHORT_HEX_OR_URL_PATTERN =
-  /url\([^)]*\)|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
-const STYLE_ATTRIBUTE_PATTERN = /(\bstyle=)("[^"]*"|'[^']*')/gi
+  /url\([^)]*\)|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'|&#x?[0-9a-f]+;?|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
+// Matches one attribute at a time so quoted values are consumed whole and a
+// `style=` inside another attribute's value (or `data-style=`) is never treated as style.
+const ATTRIBUTE_PATTERN = /([^\s"'=<>/]+)(\s*=\s*)?("[^"]*"|'[^']*'|[^\s"'=<>`]+)?/g
 
 /**
  * Expands three-digit hex colors to six digits within a CSS string.
  *
- * `url(...)` tokens are skipped so URL hash fragments are not mistaken for hex
- * colors.
+ * `url(...)` tokens and quoted strings are skipped so URL hash fragments and text are not
+ * mistaken for hex colors.
  *
  * @param css - CSS text to process.
  * @returns CSS with `#abc` rewritten to `#aabbcc`.
@@ -46,10 +50,10 @@ const expandShortHexInDeclarations = (css: string): string => {
   return result
 }
 
-const expandStyleAttribute = (quoted: string): string => {
-  const quote = quoted[0] ?? ''
-  const value = quoted.slice(1, -1)
-  return `${quote}${expandShortHex(value)}${quote}`
+const expandStyleAttribute = (value: string): string => {
+  const quote = value[0] === '"' || value[0] === "'" ? value[0] : ''
+  const css = quote === '' ? value : value.slice(1, -1)
+  return `${quote}${expandShortHex(css)}${quote}`
 }
 
 const CONDITIONAL_COMMENT_OPEN_PATTERN = /^\s*\[if\b[^\]]*\]>/i
@@ -59,10 +63,11 @@ const expandTagStyleAttributes = (html: string, token: HtmlTagToken): string => 
   const attributeEnd = token.end - (token.selfClosing ? 2 : 1)
   const attributes = html.slice(token.nameEnd, attributeEnd)
   const expanded = attributes.replace(
-    STYLE_ATTRIBUTE_PATTERN,
-    (_match, key: string, quoted: string) => {
-      return `${key}${expandStyleAttribute(quoted)}`
-    },
+    ATTRIBUTE_PATTERN,
+    (match, name: string, equals: string | undefined, value: string | undefined) =>
+      name.toLowerCase() === 'style' && equals !== undefined && value !== undefined
+        ? `${name}${equals}${expandStyleAttribute(value)}`
+        : match,
   )
   if (expanded === attributes) return token.raw
   return `${html.slice(token.start, token.nameEnd)}${expanded}${html.slice(attributeEnd, token.end)}`

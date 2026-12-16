@@ -71,6 +71,37 @@ describe('buildRawEmailMessage header folding', () => {
     expect(spacedLine).toBe(`Subject: ${spaced}`)
   })
 
+  test('encodes an ASCII subject that contains an encoded-word so it is not decoded', () => {
+    const subject = 'Literal =?UTF-8?B?SGk=?= here'
+    const { raw } = buildRawEmailMessage(createMessage({ subject }))
+    const [line] = findHeaderLines(raw, 'Subject')
+
+    expect(line).not.toContain(subject)
+    const decoded = [...(line ?? '').matchAll(/=\?UTF-8\?B\?([^?]*)\?=/g)]
+      .map((match) => atob(match[1] ?? ''))
+      .join('')
+    expect(decoded).toBe(subject)
+  })
+
+  test('declares the root type of multipart/related as RFC 2387 requires', () => {
+    const inline = {
+      filename: 'logo.png',
+      contentType: 'image/png',
+      content: new Uint8Array([1, 2, 3]),
+      cid: 'logo',
+    }
+    for (const attachments of [
+      [inline],
+      [inline, { filename: 'a.txt', contentType: 'text/plain', content: 'a' }],
+    ]) {
+      const { raw } = buildRawEmailMessage(createMessage({ attachments }))
+      const related = raw.split(CRLF).filter((line) => line.includes('multipart/related'))
+
+      expect(related).toHaveLength(1)
+      expect(related[0]).toContain('type="multipart/alternative"')
+    }
+  })
+
   test('raw MIME builder folds long encoded display names below the RFC 2047 line limit', () => {
     const { raw } = buildRawEmailMessage(
       createMessage({
@@ -176,6 +207,18 @@ describe('buildRawEmailMessage empty To', () => {
     ).toContain('\r\nTo: undisclosed-recipients:;\r\n')
   })
 
+  test('rejects an invalid Date instead of writing Date: Invalid Date', () => {
+    expect(() => buildRawEmailMessage(createMessage({ date: new Date('nope') }))).toThrow(
+      'Email date must be a valid Date.',
+    )
+  })
+
+  test('rejects a custom Content-Transfer-Encoding header, which would apply to the multipart root', () => {
+    expect(() =>
+      buildRawEmailMessage(createMessage({ headers: { 'Content-Transfer-Encoding': 'base64' } })),
+    ).toThrow('Content-Transfer-Encoding is managed by hono-email')
+  })
+
   test('still rejects a message without any recipient', () => {
     expect(() => buildRawEmailMessage(createMessage({ to: [] }))).toThrow(
       'to must include at least one address.',
@@ -240,6 +283,22 @@ describe('idempotencyKey and deterministic Message-ID', () => {
     expect(findHeaderLines(raw1, 'Message-ID')).toEqual([`Message-ID: ${id1}`])
     expect(findHeaderLines(raw2, 'Message-ID')).toEqual([`Message-ID: ${id2}`])
   })
+
+  test('adds missing angle brackets to an explicit messageId', () => {
+    const { messageId, raw } = buildRawEmailMessage(createMessage({ messageId: 'abc@example.com' }))
+
+    expect(messageId).toBe('<abc@example.com>')
+    expect(findHeaderLines(raw, 'Message-ID')).toEqual(['Message-ID: <abc@example.com>'])
+  })
+
+  test.each(['', 'no-at-sign', '<a@b', 'a b@example.com', '<a@b>@c', 'a@b@c'])(
+    'rejects messageId %p, which is not an RFC 5322 msg-id',
+    (messageId) => {
+      expect(() => buildRawEmailMessage(createMessage({ messageId }))).toThrow(
+        'messageId must have the form <id@domain>',
+      )
+    },
+  )
 
   test('explicit messageId takes precedence over idempotencyKey', () => {
     const explicitId = '<explicit-id-999@example.com>'

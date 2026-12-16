@@ -1,7 +1,7 @@
 # hono-email
 
 [![npm version](https://img.shields.io/npm/v/hono-email)](https://www.npmjs.com/package/hono-email)
-[![License](https://img.shields.io/npm/l/hono-email)](LICENSE)
+[![License](https://img.shields.io/npm/l/hono-email)](https://github.com/hayatosc/hono-email/blob/main/LICENSE)
 
 `hono-email` is a lightweight, type-safe email template engine for Hono, powered by Hono JSX. It focuses on rendering, normalization, validation, and email-oriented primitives.
 
@@ -30,7 +30,7 @@ npm i hono-email
 Create your email template:
 
 ```tsx
-import { Body, Button, Container, Head, Heading, Html, Preview, Text, render } from 'hono-email'
+import { Body, LinkButton, Container, Head, Heading, Html, Preview, Text, render } from 'hono-email'
 
 function WelcomeEmail() {
   return (
@@ -43,7 +43,7 @@ function WelcomeEmail() {
         <Container style={{ maxWidth: '560px', margin: '0 auto', padding: '24px' }}>
           <Heading as="h1">Welcome</Heading>
           <Text>Thanks for signing up.</Text>
-          <Button href="https://example.com/start">Get started</Button>
+          <LinkButton href="https://example.com/start">Get started</LinkButton>
         </Container>
       </Body>
     </Html>

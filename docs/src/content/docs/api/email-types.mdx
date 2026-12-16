@@ -76,14 +76,18 @@ Custom email headers as a `Record<string, string>`.
 
 #### `messageId` <Badge text="Optional" variant="note" size="small" />
 
-Custom Message-ID header value.
+Custom Message-ID header value, in the RFC 5322 form `<id@domain>`. Where a raw MIME message is built (SMTP and the testing transports), a bare `id@domain` gets the angle brackets added and any other form throws `EmailValidationError`.
 
 #### `idempotencyKey` <Badge text="Optional" variant="note" size="small" />
 
-Idempotency key used to prevent duplicate deliveries on retries.
+Idempotency key for a send. What it does depends on the adapter:
 
-- For SMTP / raw MIME sends, derives a deterministic RFC 5322 `Message-ID` when `messageId` is omitted.
-- For HTTP provider adapters (such as Resend), deduplication is handled via provider-specific mechanisms (e.g. the `Idempotency-Key` HTTP header) rather than `Message-ID`.
+| Adapter                                      | Effect                                                                                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resend                                       | Sent as the `Idempotency-Key` header. Resend drops a repeated send with the same key for 24 hours.                                          |
+| Void                                         | Forwarded to Void.                                                                                                                          |
+| SMTP and raw MIME (`renderEmailMessage`)     | Derives a deterministic `Message-ID` when `messageId` is omitted. The server does not deduplicate on it; recipients' clients may.           |
+| SES, SendGrid, Postmark, Mailgun, Cloudflare | Ignored. These APIs have no idempotency parameter, and SES replaces any `Message-ID`. Deduplicate before sending, for example in an outbox. |
 
 #### `date` <Badge text="Optional" variant="note" size="small" />
 
@@ -99,7 +103,7 @@ DKIM signing options. See [EmailDkimOptions](#emaildkimoptions).
 
 #### `unsubscribe` <Badge text="Optional" variant="note" size="small" />
 
-RFC 8058 One-Click Unsubscribe options. Automatically adds `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
+RFC 8058 One-Click Unsubscribe options. Automatically adds `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers, including when you call `adapter.send()` directly. A header of the same name in `headers` takes precedence.
 
 ```ts
 type EmailUnsubscribeOptions = {
@@ -144,11 +148,11 @@ type EmailSendOptions = {
 
 #### `signal` <Badge text="Optional" variant="note" size="small" />
 
-An `AbortSignal` used to cancel the send operation.
+An `AbortSignal` used to cancel the send operation. An abort that interrupts a request the provider may already have received returns `permanent: true`, so the message is not sent again; an abort before that returns `permanent: false`. `FallbackAdapter` stops after any abort.
 
 - **HTTP-based adapters** (Resend, SendGrid, Postmark, Mailgun, Cloudflare REST): Cancels in-flight HTTP requests and retry backoff sleeps immediately.
 - **SES adapter**: Forwards the signal to the AWS SDK `SesClient.send()` method.
-- **SMTP adapter (`SmtpTransport`)**: Cancels pre-send, queued connection waiters, connection opening, and in-flight session exchanges, closing the underlying socket and returning a non-permanent timeout failure receipt.
+- **SMTP adapter (`SmtpTransport`)**: Cancels pre-send, queued connection waiters, connection opening, and in-flight session exchanges, closing the underlying socket and returning a `category: 'timeout'` failure receipt. It is permanent once the message body has been written.
 - **Cloudflare Workers binding and Void Framework**: Check for cancellation before invoking the binding or SDK.
 
 #### `retry` <Badge text="Optional" variant="note" size="small" />
@@ -212,10 +216,24 @@ type FailedSendReceipt = {
   accepted: string[]
   rejected: string[]
   errorMessages: string[]
+  permanent?: boolean
+  category?: EmailErrorCategory
+  code?: number | string
+  enhancedCode?: string
+  retryAfterMs?: number
   response?: string
   cause?: unknown
 }
+
+type EmailErrorCategory =
+  'validation' | 'connection' | 'timeout' | 'smtp' | 'recipients_rejected' | 'provider' | 'unknown'
 ```
+
+- `permanent`: `true` when the same message must not be sent again, because a retry cannot succeed (for example a 5xx SMTP reply or a 4xx HTTP validation error) or because the provider may already have accepted it (for example an HTTP request that timed out). `false` when the failure is transient and the message was not accepted. `FallbackAdapter` stops at a permanent failure.
+- `category`: High-level classification of the failure.
+- `code`: SMTP reply code (such as `550`) or HTTP status (such as `429`).
+- `enhancedCode`: SMTP enhanced status code (such as `'5.1.1'`).
+- `retryAfterMs`: Suggested delay before retrying, parsed from an HTTP `Retry-After` header.
 
 Narrow on `receipt.successful` to access success or failure fields:
 
@@ -249,6 +267,7 @@ type EmailAttachment = {
   content?: string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
   path?: string
   href?: string
+  httpHeaders?: Record<string, string>
   contentType?: string
   contentDisposition?: 'attachment' | 'inline'
   cid?: string
@@ -272,6 +291,10 @@ Remote URL or data URI to resolve as attachment content. Local files must be rea
 #### `href` <Badge text="Optional" variant="note" size="small" />
 
 Remote URL to fetch as attachment content.
+
+#### `httpHeaders` <Badge text="Optional" variant="note" size="small" />
+
+HTTP request headers sent when fetching `path` or `href`, such as an `Authorization` header.
 
 #### `contentType` <Badge text="Optional" variant="note" size="small" />
 

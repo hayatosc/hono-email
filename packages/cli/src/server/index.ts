@@ -1,10 +1,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { createServer as createHttpServer, type ServerResponse } from 'node:http'
-import { createRequire } from 'node:module'
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
-import type * as TailwindPluginModule from '@hono-email/tailwind-plugin'
 import { getRequestListener } from '@hono/node-server'
 import {
   createServer as createViteServer,
@@ -17,6 +15,7 @@ import { invalidateTemplateDiscovery } from '../discovery/index.js'
 import { getLiveUpdateType } from './hmr.js'
 import { createApiRoutes } from './routes.js'
 import { createStaticRoutes } from './static.js'
+import { loadEmailTailwindPlugins } from './tailwind.js'
 
 export type PreviewServerOptions = {
   dir: string
@@ -33,88 +32,14 @@ export type PreviewServer = {
   close: () => Promise<void>
 }
 
-const CONFIG_EXTENSIONS = ['js', 'ts', 'mjs', 'cjs'] as const
-
-export function detectTailwindConfig(rootDir: string): string | null {
-  for (const ext of CONFIG_EXTENSIONS) {
-    const path = resolve(rootDir, `tailwind.config.${ext}`)
-    if (existsSync(path)) return path
-  }
-  return null
-}
-
-export function detectPostCssConfig(rootDir: string): boolean {
-  return CONFIG_EXTENSIONS.some((ext) =>
-    detectTailwindInFile(resolve(rootDir, `postcss.config.${ext}`)),
-  )
-}
-
-export function detectTailwindInFile(path: string): boolean {
-  try {
-    const content = readFileSync(path, 'utf-8')
-    return content.includes('tailwindcss')
-  } catch {
-    return false
-  }
-}
-
-export function detectViteConfigHasTailwind(rootDir: string): boolean {
-  for (const ext of CONFIG_EXTENSIONS) {
-    const path = resolve(rootDir, `vite.config.${ext}`)
-    if (existsSync(path) && detectTailwindInFile(path)) {
-      return true
-    }
-  }
-  return false
-}
-
-function resolveProjectPeer(rootDir: string, specifier: string): string {
-  try {
-    return createRequire(resolve(rootDir, 'package.json')).resolve(specifier)
-  } catch (err) {
-    throw new Error(
-      `Tailwind integration requires "${specifier}" to be installed in the project at "${rootDir}".\n` +
-        'Install @hono-email/tailwind-plugin as a development dependency.',
-      { cause: err },
-    )
-  }
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-type PreviewTailwindPlugin = Pick<
-  typeof TailwindPluginModule,
-  'transformTailwindComponentSource'
-> & {
-  unplugin: Pick<typeof TailwindPluginModule.unplugin, 'vite'>
-}
-
-function isTailwindPlugin(value: unknown): value is PreviewTailwindPlugin {
-  return (
-    isObject(value) &&
-    isObject(value.unplugin) &&
-    typeof value.unplugin.vite === 'function' &&
-    typeof value.transformTailwindComponentSource === 'function'
-  )
-}
-
-export function detectTailwindInPackageJson(rootDir: string): boolean {
-  try {
-    const pkgPath = resolve(rootDir, 'package.json')
-    if (existsSync(pkgPath)) {
-      const pkg: unknown = JSON.parse(readFileSync(pkgPath, 'utf-8'))
-      if (!isObject(pkg)) return false
-      const deps = {
-        ...(isObject(pkg.dependencies) ? pkg.dependencies : {}),
-        ...(isObject(pkg.devDependencies) ? pkg.devDependencies : {}),
-      }
-      return 'tailwindcss' in deps || '@tailwindcss/vite' in deps
-    }
-  } catch {}
-  return false
-}
+export {
+  detectPostCssConfig,
+  detectTailwindConfig,
+  detectTailwindInFile,
+  detectTailwindInPackageJson,
+  detectViteConfigHasTailwind,
+  isObject,
+} from './tailwind.js'
 
 function resolvePackageRoot(): string {
   let dir = fileURLToPath(new URL('..', import.meta.url))
@@ -147,23 +72,36 @@ export function prepareClientHtml(clientDir: string, html: string): string {
   const fsPath = clientDir.replace(/\\/g, '/')
   const base = `/@fs${fsPath.startsWith('/') ? '' : '/'}${fsPath}`
 
-  // Preserve HTML comments while replacing real tag attributes so comments
-  // containing the same literal strings are not accidentally rewritten.
-  const comments: string[] = []
-  const withoutComments = html.replace(/<!--[\s\S]*?-->/g, (match) => {
-    comments.push(match)
-    return `__HTML_COMMENT_ID_${comments.length - 1}__`
-  })
+  return rewriteOutsideComments(html, (segment) =>
+    segment
+      .replace(/<link\b[^>]*?\shref=["']\.\/styles\.css["'][^>]*?>/g, (match) =>
+        match.replace('./styles.css', `${base}/styles.css`),
+      )
+      .replace(/<script\b[^>]*?\ssrc=["']\.\/app\.tsx["'][^>]*?>/g, (match) =>
+        match.replace('./app.tsx', `${base}/app.tsx`),
+      ),
+  )
+}
 
-  const replaced = withoutComments
-    .replace(/<link\b[^>]*?\shref=["']\.\/styles\.css["'][^>]*?>/g, (match) =>
-      match.replace('./styles.css', `${base}/styles.css`),
-    )
-    .replace(/<script\b[^>]*?\ssrc=["']\.\/app\.tsx["'][^>]*?>/g, (match) =>
-      match.replace('./app.tsx', `${base}/app.tsx`),
-    )
-
-  return replaced.replace(/__HTML_COMMENT_ID_(\d+)__/g, (_, index) => comments[Number(index)] ?? '')
+// Comments are copied unchanged, so a commented-out tag with the same attribute is not
+// rewritten. They are found by string search; `<!-->` and an unterminated `<!--` end where
+// the HTML parser ends them.
+const rewriteOutsideComments = (html: string, rewrite: (segment: string) => string): string => {
+  let output = ''
+  let cursor = 0
+  while (cursor < html.length) {
+    const open = html.indexOf('<!--', cursor)
+    if (open < 0) {
+      output += rewrite(html.slice(cursor))
+      break
+    }
+    output += rewrite(html.slice(cursor, open))
+    const close = html.indexOf('-->', open + 2)
+    const end = close < 0 ? html.length : close + 3
+    output += html.slice(open, end)
+    cursor = end
+  }
+  return output
 }
 
 const STATIC_MIME: Record<string, string> = {
@@ -209,6 +147,23 @@ export function serveStaticAsset(rootDir: string, pathname: string, res: AssetRe
 
 const TEMPLATE_EXTENSION = /\.(tsx|jsx)$/
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
+
+// DNS rebinding: a page on an attacker's domain that resolves to 127.0.0.1 reaches the
+// server with its own name in Host. A loopback-bound server only answers to local names
+// and IP literals; binding another host is an explicit choice to be reachable by name.
+export function isAllowedPreviewHost(hostHeader: string | undefined, bindHost: string): boolean {
+  if (!LOOPBACK_HOSTS.has(bindHost)) return true
+  if (hostHeader === undefined) return true
+  const hostname = hostHeader.trim().toLowerCase().replace(/:\d+$/, '')
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) ||
+    /^\[[0-9a-f:.]+\]$/.test(hostname)
+  )
+}
+
 export async function startPreviewServer(options: PreviewServerOptions): Promise<PreviewServer> {
   const { dir, port, host = '127.0.0.1', file, tailwind = 'auto', staticDir } = options
 
@@ -247,51 +202,9 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
   const liveClients = new Set<ServerResponse>()
   const plugins: PluginOption[] = []
 
-  const tailwindConfigPath = tailwind === false ? null : detectTailwindConfig(rootDir)
-  const hasTailwind =
-    tailwind === true ||
-    (tailwind === 'auto' &&
-      (tailwindConfigPath !== null ||
-        detectPostCssConfig(rootDir) ||
-        detectViteConfigHasTailwind(rootDir) ||
-        (viteConfigFile !== null && detectTailwindInFile(viteConfigFile)) ||
-        detectTailwindInPackageJson(rootDir)))
-
-  if (hasTailwind) {
-    const pluginPath = resolveProjectPeer(rootDir, '@hono-email/tailwind-plugin')
-    try {
-      const tailwindPlugin: unknown = await import(
-        /* @vite-ignore */ pathToFileURL(pluginPath).href
-      )
-      if (!isTailwindPlugin(tailwindPlugin)) {
-        throw new Error('Invalid Tailwind plugin module.')
-      }
-      plugins.push(
-        tailwindPlugin.unplugin.vite({
-          ...(tailwindConfigPath ? { configPath: tailwindConfigPath } : {}),
-          runtimeModuleSpecifier: 'hono-email',
-        }),
-      )
-      plugins.push({
-        name: 'hono-email-preview-loader',
-        enforce: 'pre',
-        load(id) {
-          if (!isTemplateFile(id)) {
-            return null
-          }
-          this.addWatchFile(id)
-          const code = readFileSync(id, 'utf-8')
-          return tailwindPlugin.transformTailwindComponentSource(code, id) ?? code
-        },
-      })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      throw new Error(
-        `Could not load the project's "@hono-email/tailwind-plugin".\nUnderlying error: ${message}`,
-        { cause: err },
-      )
-    }
-  }
+  plugins.push(
+    ...(await loadEmailTailwindPlugins({ rootDir, tailwind, viteConfigFile, isTemplateFile })),
+  )
 
   plugins.push({
     name: 'hono-email-preview-hmr',
@@ -358,6 +271,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
 
   const ssrEnv = vite.environments.ssr
   if (!isRunnableDevEnvironment(ssrEnv)) {
+    await vite.close()
     throw new Error('Vite SSR environment is not runnable')
   }
   const honoApp = createApiRoutes((url) => ssrEnv.runner.import(url), templateDir)
@@ -380,10 +294,25 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     : null
 
   server.on('request', (req, res) => {
-    const host = req.headers.host ?? 'localhost'
-    const url = new URL(req.url ?? '/', `http://${host}`)
+    let pathname: string
+    try {
+      // The Host header is client-controlled; a malformed one must not throw out of the listener.
+      pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    } catch {
+      res.writeHead(400).end()
+      return
+    }
 
-    if (url.pathname === '/__live') {
+    if (req.headers.host !== undefined && !URL.canParse(`http://${req.headers.host}`)) {
+      res.writeHead(400).end()
+      return
+    }
+    if (!isAllowedPreviewHost(req.headers.host, host)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Forbidden host')
+      return
+    }
+
+    if (pathname === '/__live') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
@@ -395,7 +324,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
       return
     }
 
-    if (url.pathname === '/' || url.pathname === '') {
+    if (pathname === '/' || pathname === '') {
       const html = readFileSync(resolve(clientDir, 'index.html'), 'utf-8')
       if (clientPrebuilt) {
         res.writeHead(200, { 'Content-Type': 'text/html' })
@@ -404,7 +333,7 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
       }
       const prepared = prepareClientHtml(clientDir, html)
       vite
-        .transformIndexHtml(url.pathname, prepared)
+        .transformIndexHtml(pathname, prepared)
         .then((transformed) => {
           res.writeHead(200, { 'Content-Type': 'text/html' })
           res.end(transformed)
@@ -417,18 +346,18 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
       return
     }
 
-    if (url.pathname.startsWith('/api')) {
+    if (pathname.startsWith('/api')) {
       void honoHandler(req, res)
       return
     }
 
-    if (staticHandler && url.pathname.startsWith('/static/')) {
+    if (staticHandler && pathname.startsWith('/static/')) {
       void staticHandler(req, res)
       return
     }
 
     if (clientPrebuilt) {
-      serveStaticAsset(clientDir, url.pathname, res)
+      serveStaticAsset(clientDir, pathname, res)
       return
     }
 
@@ -438,10 +367,16 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     })
   })
 
-  await new Promise<void>((resolve, reject) => {
-    server.on('error', reject)
-    server.listen(port, host, () => resolve())
-  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.on('error', reject)
+      server.listen(port, host, () => resolve())
+    })
+  } catch (err) {
+    // Vite's watchers would otherwise keep the process alive after a failed start.
+    await vite.close()
+    throw err
+  }
 
   vite.config.logger.info(
     `\n  hono-email preview ready → http://${host === '0.0.0.0' ? 'localhost' : host}:${port}\n`,

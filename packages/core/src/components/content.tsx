@@ -257,14 +257,12 @@ export const Heading: FC<HeadingProps> = ({
   ...props
 }) => {
   const Tag = as
+  const headingStyle = {
+    ...withMargin({ m, mb, ml, mr, mt, mx, my }),
+    ...styleObjectFromUnknown(style),
+  }
   return (
-    <Tag
-      {...props}
-      style={{
-        ...withMargin({ m, mb, ml, mr, mt, mx, my }),
-        ...styleObjectFromUnknown(style),
-      }}
-    >
+    <Tag {...props} style={Object.keys(headingStyle).length > 0 ? headingStyle : undefined}>
       {children}
     </Tag>
   )
@@ -351,7 +349,6 @@ const pickVmlTextStyle = (styleObject: JSX.CSSProperties): JSX.CSSProperties => 
  *
  * @param props - Button link props.
  * @param props.href - Destination URL.
- * @param props.target - Link target. Defaults to `_blank`.
  * @param props.vml - Optional Outlook desktop VML `<v:roundrect>` fallback configuration.
  * @returns An anchor styled as a button.
  *
@@ -365,13 +362,7 @@ const pickVmlTextStyle = (styleObject: JSX.CSSProperties): JSX.CSSProperties => 
  * </LinkButton>
  * ```
  */
-export const LinkButton: FC<ButtonProps> = ({
-  children,
-  style,
-  target = '_blank',
-  vml,
-  ...props
-}) => {
+export const LinkButton: FC<ButtonProps> = ({ children, style, vml, ...props }) => {
   const styleObject = styleObjectFromUnknown(style) ?? {}
   const padding = expandBoxValues(styleObject.padding, {
     Bottom: styleObject.paddingBottom,
@@ -429,7 +420,7 @@ export const LinkButton: FC<ButtonProps> = ({
         )}
         <center style={vmlTextStyle}>{children}</center>
         {raw('</v:textbox></v:roundrect><![endif]--><!--[if !mso]><!-->')}
-        <a {...props} style={buttonStyle} target={target}>
+        <a {...props} style={buttonStyle}>
           {children}
         </a>
         {raw('<!--<![endif]-->')}
@@ -446,16 +437,16 @@ export const LinkButton: FC<ButtonProps> = ({
   }
 
   return (
-    <a {...props} style={buttonStyle} target={target}>
+    <a {...props} style={buttonStyle}>
       <span>
         {raw(
-          `<!--[if mso]><i style="mso-font-width:${leftFontWidth * 100}%;mso-text-raise:${textRaise}" hidden>${'&#8202;'.repeat(leftSpaceCount)}</i><![endif]-->`,
+          `<!--[if mso]><i style="mso-font-width:${leftFontWidth * 100}%;mso-text-raise:${textRaise}">${'&#8202;'.repeat(leftSpaceCount)}</i><![endif]-->`,
         )}
       </span>
       <span style={innerTextStyle}>{children}</span>
       <span>
         {raw(
-          `<!--[if mso]><i style="mso-font-width:${rightFontWidth * 100}%" hidden>${'&#8202;'.repeat(rightSpaceCount)}&#8203;</i><![endif]-->`,
+          `<!--[if mso]><i style="mso-font-width:${rightFontWidth * 100}%">${'&#8202;'.repeat(rightSpaceCount)}&#8203;</i><![endif]-->`,
         )}
       </span>
     </a>
@@ -471,11 +462,10 @@ export const LinkButton: FC<ButtonProps> = ({
 export const Button: FC<ButtonProps> = LinkButton
 
 /**
- * Anchor element that requires `href` and defaults to `target="_blank"`.
+ * Anchor element that requires `href`.
  *
  * @param props - Link props.
  * @param props.href - Destination URL.
- * @param props.target - Link target. Defaults to `_blank`.
  * @returns An anchor element.
  *
  * @example
@@ -485,9 +475,7 @@ export const Button: FC<ButtonProps> = LinkButton
  * </Link>
  * ```
  */
-export const Link: FC<LinkProps> = ({ target = '_blank', ...props }) => (
-  <a {...props} target={target} />
-)
+export const Link: FC<LinkProps> = (props) => <a {...props} />
 
 /**
  * Image element that requires both `src` and `alt`.

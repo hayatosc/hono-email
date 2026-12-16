@@ -36,6 +36,42 @@ describe('Markdown', () => {
     expect(html).toContain('href="https://example.com"')
   })
 
+  test('numeric custom styles get px like element style props', async () => {
+    const { html } = await render(
+      <Markdown
+        markdownContainerStyles={{ padding: 12 }}
+        markdownCustomStyles={{ p: { marginBottom: 8, lineHeight: 1.5 }, h1: { fontSize: 20 } }}
+      >
+        {'# T\n\ntext'}
+      </Markdown>,
+      { onWarning: 'silent' },
+    )
+
+    expect(html).toContain('padding:12px')
+    expect(html).toContain('font-size:20px')
+    expect(html).toContain('margin-bottom:8px;line-height:1.5')
+  })
+
+  test('keeps GFM column alignment over the default th text-align', async () => {
+    const { html } = await render(
+      <Markdown>{'| L | C | R | D |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |'}</Markdown>,
+      { onWarning: 'silent' },
+    )
+    const cells = html.match(/<t[hd][\s>][^>]*>/g) ?? []
+    const alignOf = (tag: string) => tag.match(/text-align:([a-z]+)/)?.[1]
+
+    expect(cells.map(alignOf)).toEqual([
+      'left',
+      'center',
+      'right',
+      'left',
+      'left',
+      'center',
+      'right',
+      undefined,
+    ])
+  })
+
   test('sanitizes unsafe raw html and applies custom styles', async () => {
     const { html } = await render(
       <Html>
@@ -72,6 +108,32 @@ Paragraph with \`code\`
     expect(html).not.toContain('<script')
     expect(html).not.toContain("alert('xss')")
   })
+
+  test.each(['inline', 'tailwind'] as const)(
+    'renders fenced code, footnotes and task lists inside <Tailwind> in %s mode',
+    async (mode) => {
+      const artifact = buildTailwindArtifactFromCss({ css: '.note{color:red}' })
+      const { html } = await render(
+        <Html>
+          <Head />
+          <Body>
+            <Tailwind artifact={artifact}>
+              <Markdown markdownStyleMode={mode} markdownCustomClassNames={{ li: 'note' }}>
+                {'```js\nconst a = 1\n```\n\nText[^1]\n\n- [x] done\n\n[^1]: Note'}
+              </Markdown>
+            </Tailwind>
+          </Body>
+        </Html>,
+        { onWarning: 'silent' },
+      )
+
+      expect(html).not.toMatch(
+        /language-|contains-task-list|task-list-item|data-footnote-backref"|sr-only/,
+      )
+      expect(html).toContain('class="note"')
+      expect(html).toContain('☑ done')
+    },
+  )
 
   test('allows opting out of sanitization', async () => {
     const { html } = await render(
@@ -133,6 +195,61 @@ Paragraph with \`code\`
     expect(html).not.toContain('font-size:30px')
     expect(html).not.toContain('line-height:36px')
     expect(html).not.toContain('background-color:#f1f5f9')
+  })
+
+  test('keeps cid: images and unwraps whitespace-only links in strict mode', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <Markdown>{'![Logo](cid:logo)\n\n<a href=" ">plain</a> <a href="&#9;">tab</a>'}</Markdown>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).toContain('src="cid:logo"')
+    expect(html).not.toContain('href=')
+    expect(html).toContain('plain')
+  })
+
+  test('keeps footnote links pointing at their sanitized targets', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <Markdown>{'Hi[^1]\n\n[^1]: note'}</Markdown>
+        </Body>
+      </Html>,
+    )
+    const hrefs = [...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1])
+    expect(hrefs.length).toBeGreaterThan(0)
+    for (const target of hrefs) {
+      expect(html).toContain(`id="${target}"`)
+    }
+  })
+
+  test('links to user-written anchors reach their sanitized ids, and a bare # is left alone', async () => {
+    const { html } = await render(
+      <Html>
+        <Body>
+          <Markdown>
+            {'<a href="#user-content-y">y</a> <a href="#">top</a>\n\n<p id="user-content-y">t</p>'}
+          </Markdown>
+        </Body>
+      </Html>,
+    )
+    const [first, second] = [...html.matchAll(/href="(#[^"]*)"/g)].map((match) => match[1])
+    expect(html).toContain(`id="${first?.slice(1)}"`)
+    expect(second).toBe('#')
+  })
+
+  test('does not treat the Tailwind-parent marker name in text as the marker', async () => {
+    const { text } = await render(
+      <Html>
+        <Body>
+          <Markdown>{'data-hono-email-markdown-tailwind-parent-required'}</Markdown>
+        </Body>
+      </Html>,
+    )
+    expect(text).toBe('data-hono-email-markdown-tailwind-parent-required')
   })
 
   test('throws when tailwind markdown mode is used without a Tailwind parent', async () => {
@@ -235,6 +352,50 @@ Paragraph with \`code\`
     expect(html).toContain('src="https://example.com/img.png"')
     const imgTags = html.match(/<img /g) ?? []
     expect(imgTags).toHaveLength(1)
+  })
+
+  test('renders task lists as distinguishable text markers in strict mode', async () => {
+    const { html, text } = await render(
+      <Html>
+        <Head />
+        <Body>
+          <Markdown>{`
+- [ ] todo
+- [x] done
+
+<input type="checkbox" checked>
+          `}</Markdown>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).not.toContain('<input')
+    expect(html).toContain('\u2610 todo')
+    expect(html).toContain('\u2611 done')
+    expect(text).toContain('\u2610 todo')
+    expect(text).toContain('\u2611 done')
+  })
+
+  test('unwraps picture to its fallback image in strict mode', async () => {
+    const { html } = await render(
+      <Html>
+        <Head />
+        <Body>
+          <Markdown>{`
+<picture>
+  <source srcset="https://example.com/img.webp" type="image/webp">
+  <img src="https://example.com/img.png" alt="fallback">
+</picture>
+          `}</Markdown>
+        </Body>
+      </Html>,
+    )
+
+    expect(html).not.toContain('<picture')
+    expect(html).not.toContain('<source')
+    expect(html).not.toContain('img.webp')
+    expect(html).toContain('src="https://example.com/img.png"')
+    expect(html).toContain('alt="fallback"')
   })
 
   test('applies custom styles merged with defaults in inline mode', async () => {

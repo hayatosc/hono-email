@@ -2,13 +2,13 @@
 
 A Quint model of reading an attachment `ReadableStream` and the fallback that may follow.
 
-`readReadableStream` calls `releaseLock()` when it finishes. The stream is closed, so the next adapter's reader observes an empty body. A non-abort failure after that read is permanent. A transient failure before the read, and an abort, still behave as before: abort does not fall back, and an unread transient failure does.
+`readReadableStream` calls `releaseLock()` when it finishes. The stream is closed, so the next adapter's reader observes an empty body. A non-abort failure after that read is permanent. An unread transient failure still falls back. An abort interrupts a request that may already have reached the provider, so it is permanent and does not fall back.
 
 ## Invariants
 
 - `consumedTransientDoesNotFallBack`
 - `unreadTransientIsNotPermanent`
-- `abortStaysOpen`
+- `abortIsNotResent`
 - `okDoesNotFallBack`
 - `permanentDoesNotFallBack`
 - `oneFallback`

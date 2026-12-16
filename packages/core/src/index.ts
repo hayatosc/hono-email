@@ -120,6 +120,8 @@ export {
   type DeliveryRulesOptions,
   type InterceptOptions,
 } from './adapter/rules'
+import { hasAttribute } from './html-attribute'
+import { tokenizeHtml } from './html-tokenizer'
 import {
   MARKDOWN_TAILWIND_PARENT_REQUIRED_ATTRIBUTE_NAME,
   MARKDOWN_TAILWIND_PARENT_REQUIRED_ERROR_MESSAGE,
@@ -268,6 +270,20 @@ const dispatchWarnings = (warnings: string[], onWarning: WarningHandler): void =
   }
 }
 
+const hasTagWithAttribute = (html: string, name: string): boolean => {
+  if (!html.includes(name)) return false
+  for (const token of tokenizeHtml(html)) {
+    if (
+      token.type === 'tag' &&
+      !token.closing &&
+      hasAttribute(html.slice(token.nameEnd, token.end), name)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 const renderHtml = async (
   jsx: Child,
   options: BaseRenderOptions = {},
@@ -281,7 +297,7 @@ const renderHtml = async (
   const tailwindWarnings = extractTailwindWarnings(html)
   html = tailwindWarnings.html
 
-  if (html.includes(MARKDOWN_TAILWIND_PARENT_REQUIRED_ATTRIBUTE_NAME)) {
+  if (hasTagWithAttribute(html, MARKDOWN_TAILWIND_PARENT_REQUIRED_ATTRIBUTE_NAME)) {
     throw new Error(MARKDOWN_TAILWIND_PARENT_REQUIRED_ERROR_MESSAGE)
   }
 

@@ -38,4 +38,21 @@ describe('render pretty output', () => {
 
     expect(prettyPrintHtml(html)).toBe('<p title="a><b">\n  <span>Hi</span>\n</p>')
   })
+
+  test('keeps adjacent inline elements together so no space appears between them', () => {
+    const html = '<p><strong>Total</strong><span>:</span><a href="#">$5</a></p>'
+
+    expect(prettyPrintHtml(html)).toBe(
+      '<p>\n  <strong>Total</strong><span>:</span><a href="#">$5</a>\n</p>',
+    )
+  })
+
+  test('keeps non-ASCII spaces at line edges', () => {
+    expect(prettyPrintHtml('<table><tr><td>\n\u00a0\n</td></tr></table>')).toBe(
+      '<table>\n  <tr>\n    <td>\n      \u00a0\n    </td>\n  </tr>\n</table>',
+    )
+    expect(prettyPrintHtml('<p>Total:\n\u00a0100\u3000\n</p>')).toBe(
+      '<p>Total:\n\u00a0100\u3000\n</p>',
+    )
+  })
 })

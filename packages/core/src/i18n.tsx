@@ -50,10 +50,12 @@ export const useLocale = (): string => useContext(LocaleContext)
 /**
  * Lightweight catalog translator helper with progressive locale fallback.
  *
- * Fallback order for `'pt-BR'`:
- * 1. Exact match (`'pt-BR'`)
- * 2. Language-only subtag (`'pt'`)
+ * Fallback order for `'zh-Hant-TW'`:
+ * 1. Exact match (`'zh-Hant-TW'`)
+ * 2. Shorter prefixes, one subtag at a time (`'zh-Hant'`, then `'zh'`)
  * 3. Default locale (`defaultLocale`, defaults to `'en'`)
+ *
+ * Keys are matched case-insensitively (`'pt-br'` finds `'pt-BR'`); an exact key wins.
  *
  * @param catalogs - Dictionary mapping locale codes to translation objects.
  * @param defaultLocale - Fallback locale code. Defaults to `'en'`.
@@ -77,18 +79,26 @@ export function createTranslator<TDict extends Record<string, unknown>>(
   defaultLocale = 'en',
 ): (locale?: string) => TDict {
   return (locale = useLocale()): TDict => {
-    const directMatch = catalogs[locale]
-    if (directMatch !== undefined) {
-      return directMatch
+    // Locales often come from request headers, so `constructor` must not resolve to Object's.
+    // Language tags are case-insensitive (`pt-br` is `pt-BR`); an exact key is preferred.
+    const lookup = (key: string): TDict | undefined => {
+      if (Object.hasOwn(catalogs, key)) return catalogs[key]
+      const lower = key.toLowerCase()
+      const match = Object.keys(catalogs).find((candidate) => candidate.toLowerCase() === lower)
+      return match === undefined ? undefined : catalogs[match]
     }
-    const languageOnly = locale.split('-')[0]
-    if (languageOnly !== undefined) {
-      const languageMatch = catalogs[languageOnly]
-      if (languageMatch !== undefined) {
-        return languageMatch
+    // RFC 4647 lookup: drop trailing subtags one at a time (`zh-Hant-TW`, `zh-Hant`, `zh`),
+    // also dropping a singleton left at the end. `_` is accepted as in POSIX locales.
+    const subtags = locale.split(/[-_]/)
+    while (subtags.length > 0) {
+      const match = lookup(subtags.join('-'))
+      if (match !== undefined) {
+        return match
       }
+      subtags.pop()
+      if (subtags.at(-1)?.length === 1) subtags.pop()
     }
-    const defaultMatch = catalogs[defaultLocale]
+    const defaultMatch = lookup(defaultLocale)
     if (defaultMatch !== undefined) {
       return defaultMatch
     }

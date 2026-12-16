@@ -151,19 +151,36 @@ const parseDataUri = (value: string): AttachmentContentSource | undefined => {
   const metadataParts = metadata.split(';').filter((part) => part !== '')
   const contentType = metadataParts.find((part) => !part.includes('=') && part !== 'base64')
   const isBase64 = metadataParts.some((part) => part.toLowerCase() === 'base64')
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(data)
-  } catch (error) {
-    throw new EmailValidationError('Attachment data URI contains invalid percent-encoding.', {
-      cause: error,
-    })
-  }
+  // RFC 2397 percent-escapes are raw octets, so `%FF` is valid even though it is not UTF-8.
+  const bytes = percentDecodeBytes(data)
 
   return {
-    content: isBase64 ? decodeAttachmentBase64(decoded) : new TextEncoder().encode(decoded),
+    content: isBase64 ? decodeAttachmentBase64(new TextDecoder('latin1').decode(bytes)) : bytes,
     ...(contentType !== undefined ? { contentType } : {}),
   }
+}
+
+const percentDecodeBytes = (data: string): Uint8Array => {
+  // A UTF-16 code unit encodes to at most 3 UTF-8 bytes, and `%XX` shrinks to 1.
+  const bytes = new Uint8Array(data.length * 3)
+  const encoder = new TextEncoder()
+  let length = 0
+  let literalStart = 0
+  const flushLiteral = (end: number) => {
+    length += encoder.encodeInto(data.slice(literalStart, end), bytes.subarray(length)).written
+  }
+  for (let index = data.indexOf('%'); index !== -1; index = data.indexOf('%', literalStart)) {
+    const hex = data.slice(index + 1, index + 3)
+    if (!/^[\da-f]{2}$/i.test(hex)) {
+      throw new EmailValidationError('Attachment data URI contains invalid percent-encoding.')
+    }
+    flushLiteral(index)
+    bytes[length] = Number.parseInt(hex, 16)
+    length += 1
+    literalStart = index + 3
+  }
+  flushLiteral(data.length)
+  return bytes.slice(0, length)
 }
 
 const consumedOneShotStreams = new WeakSet()
@@ -235,25 +252,30 @@ const fetchAttachment = async (
     }
     throw error
   }
-  if (!response.ok) {
-    throw new Error(`Attachment URL returned ${response.status} ${response.statusText}.`)
-  }
+  // An unread body keeps the connection open until it is drained or cancelled.
+  try {
+    if (!response.ok) {
+      throw new Error(`Attachment URL returned ${response.status} ${response.statusText}.`)
+    }
 
-  const contentLength = response.headers.get('content-length')
-  if (contentLength !== null && /^\d+$/.test(contentLength)) {
-    assertAttachmentSizeBytes(Number(contentLength), attachment, limit)
-  }
+    const contentLength = response.headers.get('content-length')
+    if (contentLength !== null && /^\d+$/.test(contentLength)) {
+      assertAttachmentSizeBytes(Number(contentLength), attachment, limit)
+    }
 
-  const contentType = response.headers.get('content-type') ?? undefined
-  const content =
-    response.body === null
-      ? new Uint8Array(await response.arrayBuffer())
-      : await readReadableStream(response.body, attachment, limit)
-  assertAttachmentSizeBytes(content.byteLength, attachment, limit)
-
-  return {
-    content,
-    ...(contentType !== undefined ? { contentType } : {}),
+    const contentType = response.headers.get('content-type') ?? undefined
+    const content =
+      response.body === null
+        ? new Uint8Array(await response.arrayBuffer())
+        : await readReadableStream(response.body, attachment, limit)
+    assertAttachmentSizeBytes(content.byteLength, attachment, limit)
+    return {
+      content,
+      ...(contentType !== undefined ? { contentType } : {}),
+    }
+  } catch (error) {
+    await response.body?.cancel().catch(() => undefined)
+    throw error
   }
 }
 

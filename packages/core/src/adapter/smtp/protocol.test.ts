@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 
 import { throwingRejection, rejection } from '../../../../../test-utils/promise'
-import { openSmtpSession, runSmtpSession, SmtpResponseBufferLimitError } from './protocol'
+import {
+  openSmtpSession,
+  runSmtpSession,
+  SmtpCommandError,
+  SmtpResponseBufferLimitError,
+} from './protocol'
 import type { SmtpSendOptions, SmtpSendResult, SmtpSessionOptions } from './protocol'
 import type { SmtpSocket } from './types'
 
@@ -10,7 +15,7 @@ const CRLF = '\r\n'
 const createMockSocket = (
   handler: (server: {
     readLine(): Promise<string>
-    writeResponse(value: string): Promise<void>
+    writeResponse(value: string | Uint8Array): Promise<void>
     readData(): Promise<string>
     close(): Promise<void>
   }) => Promise<void>,
@@ -43,7 +48,8 @@ const createMockSocket = (
 
   const task = handler({
     readLine,
-    writeResponse: (value: string) => writer.write(encoder.encode(value)),
+    writeResponse: (value: string | Uint8Array) =>
+      writer.write(typeof value === 'string' ? encoder.encode(value) : value),
     readData: async () => {
       const lines: string[] = []
       while (true) {
@@ -153,6 +159,23 @@ describe('openSmtpSession', () => {
       SmtpResponseBufferLimitError,
     )
     expect(closed).toBe(true)
+    await wait()
+  })
+
+  test('keeps the buffer cap after lines with invalid UTF-8', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      // Each 0xFF decodes to U+FFFD, three octets once re-encoded.
+      const invalid = new Uint8Array(1000).fill(0xff)
+      await server.writeResponse(
+        Uint8Array.from([...new TextEncoder().encode('220-'), ...invalid, 13, 10]),
+      )
+      await server.writeResponse('x'.repeat(5000))
+      await server.close()
+    })
+
+    expect(await rejection(openSmtpSession(socket, baseOptions))).toBeInstanceOf(
+      SmtpResponseBufferLimitError,
+    )
     await wait()
   })
 
@@ -580,6 +603,60 @@ describe('openSmtpSession', () => {
     await wait()
   })
 
+  test('sends SMTPUTF8 when only a header address has non-ASCII characters', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-localhost\r\n250 SMTPUTF8\r\n')
+      expect(await server.readLine()).toBe('MAIL FROM:<sender@example.com> SMTPUTF8')
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('354 continue\r\n')
+      await server.readData()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('221 bye\r\n')
+    })
+
+    const session = await openSmtpSession(socket, baseOptions)
+    await session.send({
+      ...sendOptions,
+      mailFrom: 'sender@example.com',
+      rawMessage: `To: 受信者@example.com${CRLF}Subject: Hi${CRLF}${CRLF}本文${CRLF}`,
+    })
+    await session.close()
+    await wait()
+  })
+
+  test('keeps MAIL FROM plain when only the body has non-ASCII characters', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-localhost\r\n250 SMTPUTF8\r\n')
+      expect(await server.readLine()).toBe('MAIL FROM:<sender@example.com>')
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('354 continue\r\n')
+      await server.readData()
+      await server.writeResponse('250 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('221 bye\r\n')
+    })
+
+    const session = await openSmtpSession(socket, baseOptions)
+    await session.send({
+      ...sendOptions,
+      mailFrom: 'sender@example.com',
+      rawMessage: `To: r@example.com${CRLF}Subject: Hi${CRLF}${CRLF}本文${CRLF}`,
+    })
+    await session.close()
+    await wait()
+  })
+
   test('throws when address has non-ASCII characters and server does not advertise SMTPUTF8', async () => {
     const { socket, wait } = createMockSocket(async (server) => {
       await server.writeResponse('220 ready\r\n')
@@ -633,6 +710,97 @@ describe('openSmtpSession', () => {
     await wait()
   })
 
+  test('times out a STARTTLS handshake that never completes', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-smtp.example.com\r\n250 STARTTLS\r\n')
+      await server.readLine()
+      await server.writeResponse('220 Ready to start TLS\r\n')
+    })
+
+    const tlsSocket: SmtpSocket = {
+      ...socket,
+      startTls() {
+        return { ...socket, opened: new Promise<void>(() => {}) }
+      },
+    }
+
+    expect(
+      await throwingRejection(
+        openSmtpSession(tlsSocket, {
+          ...baseOptions,
+          responseTimeout: 20,
+          secureTransport: 'starttls',
+        }),
+      ),
+    ).toThrow('SMTP STARTTLS handshake timed out after 20ms.')
+    await wait()
+  })
+
+  test('closes a TLS socket whose handshake finishes after the timeout', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-smtp.example.com\r\n250 STARTTLS\r\n')
+      await server.readLine()
+      await server.writeResponse('220 Ready to start TLS\r\n')
+    })
+    let lateClosed = false
+    const tlsSocket: SmtpSocket = {
+      ...socket,
+      startTls() {
+        return {
+          ...socket,
+          opened: new Promise<void>((resolve) => {
+            setTimeout(resolve, 40)
+          }),
+          close: async () => {
+            lateClosed = true
+          },
+        }
+      },
+    }
+
+    expect(
+      await throwingRejection(
+        openSmtpSession(tlsSocket, {
+          ...baseOptions,
+          responseTimeout: 20,
+          secureTransport: 'starttls',
+        }),
+      ),
+    ).toThrow('SMTP STARTTLS handshake timed out after 20ms.')
+    await new Promise((resolve) => {
+      setTimeout(resolve, 60)
+    })
+    expect(lateClosed).toBe(true)
+    await wait()
+  })
+
+  test('uses AUTH LOGIN when no type is given and the server offers LOGIN but not PLAIN', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250-smtp.example.com\r\n250 AUTH LOGIN XOAUTH2\r\n')
+      expect(await server.readLine()).toBe('AUTH LOGIN')
+      await server.writeResponse('334 VXNlcm5hbWU6\r\n')
+      expect(await server.readLine()).toBe(btoa('alice'))
+      await server.writeResponse('334 UGFzc3dvcmQ6\r\n')
+      expect(await server.readLine()).toBe(btoa('S3cr3t!'))
+      await server.writeResponse('235 ok\r\n')
+      await server.readLine()
+      await server.writeResponse('221 bye\r\n')
+    })
+
+    const session = await openSmtpSession(socket, {
+      ...baseOptions,
+      auth: { username: 'alice', password: 'S3cr3t!' },
+    })
+    await session.close()
+    await wait()
+  })
+
   test('throws when STARTTLS is not supported by connector', async () => {
     const { socket, wait } = createMockSocket(async (server) => {
       await server.writeResponse('220 ready\r\n')
@@ -671,6 +839,27 @@ describe('openSmtpSession', () => {
     ).toThrow('[REDACTED AUTH DATA]')
     await wait()
   })
+
+  test('keeps AUTH PLAIN credentials out of the error command property', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220 ready\r\n')
+      await server.readLine()
+      await server.writeResponse('250 AUTH PLAIN\r\n')
+      await server.readLine()
+      await server.writeResponse('535 auth failed\r\n')
+    })
+
+    const error = await rejection(
+      openSmtpSession(socket, {
+        ...baseOptions,
+        auth: { password: 'S3cr3t!', type: 'plain', username: 'alice' },
+      }),
+    )
+    expect(error).toBeInstanceOf(SmtpCommandError)
+    expect(JSON.stringify(error)).not.toContain(btoa('\u0000alice\u0000S3cr3t!'))
+    expect(error).toMatchObject({ command: 'AUTH [REDACTED]' })
+    await wait()
+  })
 })
 
 describe('runSmtpSession', () => {
@@ -695,6 +884,29 @@ describe('runSmtpSession', () => {
     expect(result.accepted).toEqual(['recipient@example.com'])
     expect(result.rejected).toEqual([])
     expect(result.response).toBe('250 queued')
+    await wait()
+  })
+
+  test('accepts a final reply line without text', async () => {
+    const { socket, wait } = createMockSocket(async (server) => {
+      await server.writeResponse('220\r\n')
+      await server.readLine()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('354\r\n')
+      await server.readData()
+      await server.writeResponse('250\r\n')
+      await server.readLine()
+      await server.writeResponse('221\r\n')
+    })
+
+    const result = await runSmtpSession(socket, { ...baseOptions, ...sendOptions })
+    expect(result.accepted).toEqual(['recipient@example.com'])
+    expect(result.response).toBe('250')
     await wait()
   })
 

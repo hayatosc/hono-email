@@ -78,6 +78,10 @@ For the full list of configuration options, see the [AWS SES Options API Referen
 
 Like all provider adapters, AWS SES supports `to`, `cc`, `bcc`, `replyTo`, custom `headers`, and `attachments`. Inline attachments use `cid` when the provider supports content IDs.
 
+## Idempotency
+
+SES's `SendEmail` API has no idempotency parameter, and SES sets its own `Message-ID`, so the adapter ignores `idempotencyKey`. A message sent twice is delivered twice. Record each send before calling SES (for example in a transactional outbox, or with an SQS FIFO queue's deduplication), and match SES events back to it with the returned `messageId` or an `EmailTags` value.
+
 ## Options
 
 import { Badge } from '@astrojs/starlight/components'
@@ -86,7 +90,7 @@ import { Badge } from '@astrojs/starlight/components'
 
 **Type:** `SesClient`
 
-An AWS SDK v3 `SESv2Client`. Configure region, credentials, timeouts, and retries on this client.
+An AWS SDK v3 `SESv2Client`. Configure region, credentials, timeouts, and retries on this client. The adapter reports a request that timed out as `permanent: true`, so `FallbackAdapter` does not resend it, but the SDK's own retry strategy may still retry a timeout; set `maxAttempts: 1` on the client to send each request once.
 
 ### `configurationSetName` <Badge text="Optional" variant="note" size="small" />
 

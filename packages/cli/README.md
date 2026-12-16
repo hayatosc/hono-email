@@ -1,7 +1,7 @@
 # @hono-email/cli
 
 [![npm version](https://img.shields.io/npm/v/@hono-email/cli)](https://www.npmjs.com/package/@hono-email/cli)
-[![License](https://img.shields.io/npm/l/@hono-email/cli)](LICENSE)
+[![License](https://img.shields.io/npm/l/@hono-email/cli)](https://github.com/hayatosc/hono-email/blob/main/LICENSE)
 
 `@hono-email/cli` is a live preview development server and CLI for `hono-email`. It lets you preview email templates in a web browser with real-time interactive props editing.
 

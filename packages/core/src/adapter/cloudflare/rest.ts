@@ -1,6 +1,6 @@
 import type { EmailSendOptions } from '../index'
 import {
-  fetchWithTimeoutAndRetry,
+  fetchAndReadWithTimeoutAndRetry,
   parseRetryAfterMs,
   resolveAdapterFetch,
   validateApiBaseUrl,
@@ -79,7 +79,20 @@ const formatApiMessage = (message: CloudflareApiMessage): string =>
   message.code === undefined ? message.message : `${message.code}: ${message.message}`
 
 const readJsonResponse = async (response: Response): Promise<unknown> => {
-  const text = await response.text()
+  let text: string
+  try {
+    text = await response.text()
+  } catch (error) {
+    // After a 2xx, Cloudflare may already have accepted the message even though the body was lost.
+    throw new CloudflareEmailConnectorError(
+      ['Cloudflare Email REST API response could not be read.'],
+      {
+        cause: error,
+        status: response.status,
+        unconfirmed: response.ok,
+      },
+    )
+  }
   if (text === '') {
     return undefined
   }
@@ -135,9 +148,9 @@ export const RESTConnector = (
             : false
       const timeout = options.timeout ?? 0
       const signal = sendOptions?.signal
-      const response = await fetchWithTimeoutAndRetry(
+      const { response, body: json } = await fetchAndReadWithTimeoutAndRetry(
         fetchImplementation,
-        `${apiBaseUrl}/accounts/${encodeURIComponent(options.accountId)}/email/sending/send`,
+        `${apiBaseUrl.replace(/\/$/u, '')}/accounts/${encodeURIComponent(options.accountId)}/email/sending/send`,
         {
           body: JSON.stringify(request.restPayload),
           headers: {
@@ -151,9 +164,9 @@ export const RESTConnector = (
           timeout,
           retry,
         },
+        readJsonResponse,
       )
       const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'))
-      const json = await readJsonResponse(response)
       if (!isCloudflareRestResponse(json)) {
         throw new CloudflareEmailConnectorError(
           ['Cloudflare Email REST API returned an unexpected response.'],

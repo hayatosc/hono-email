@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { Body, Font, Head, Html, render } from '../index'
+import { renderFontStyleTag } from './index'
 
 describe('Font', () => {
   test('renders global font-family rule with fallbacks', async () => {
@@ -87,5 +88,42 @@ describe('Font', () => {
     )
     expect(html).toMatch(/<head>.*<style[^>]*>.*Inter.*<\/style>.*<\/head>/s)
     expect(html).not.toMatch(/<body[^>]*>.*<style/s)
+  })
+
+  test.each([0, -100, 1001])('rejects fontWeight %p outside the CSS range', (fontWeight) => {
+    expect(() =>
+      renderFontStyleTag({ fallbackFontFamily: 'Arial', fontFamily: 'Inter', fontWeight }),
+    ).toThrow('Invalid Font fontWeight.')
+  })
+
+  test.each([1, 450.5, 1000])('accepts fontWeight %p', (fontWeight) => {
+    expect(
+      String(
+        renderFontStyleTag({
+          fallbackFontFamily: 'Arial',
+          fontFamily: 'Inter',
+          fontWeight,
+          webFont: { format: 'woff2', url: 'https://a.test/f.woff2' },
+        }),
+      ),
+    ).toContain(`font-weight: ${fontWeight};`)
+  })
+
+  test('names a web font with a string even when it matches a generic family', () => {
+    const css = String(
+      renderFontStyleTag({
+        fallbackFontFamily: 'serif',
+        fontFamily: 'system-ui',
+        webFont: { format: 'woff2', url: 'https://a.test/f.woff2' },
+      }),
+    )
+    expect(css).toContain("@font-face {font-family: 'system-ui';")
+    expect(css).toContain("* { font-family: 'system-ui', serif; }")
+  })
+
+  test('keeps a generic family unquoted without a web font', () => {
+    expect(
+      String(renderFontStyleTag({ fallbackFontFamily: 'serif', fontFamily: 'system-ui' })),
+    ).toContain('* { font-family: system-ui, serif; }')
   })
 })

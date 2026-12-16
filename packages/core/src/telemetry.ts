@@ -1,4 +1,4 @@
-import { addressToPath, toAddressList } from './adapter/message'
+import { addressToPathOrRaw, toAddressList } from './adapter/message'
 import type { EmailMessage, FailedSendReceipt, SuccessfulSendReceipt } from './email'
 
 /**
@@ -134,7 +134,7 @@ export async function publishDiagnostics(event: MailEvent): Promise<void> {
  * Extracts all unique recipient address strings from an EmailMessage.
  *
  * @param message - The rendered email message.
- * @returns Array of unique recipient address strings.
+ * @returns Array of unique recipient address strings; an unparseable address is kept as written.
  */
 export function extractMessageRecipients(message: EmailMessage): string[] {
   const envelope = message.envelope
@@ -143,7 +143,9 @@ export function extractMessageRecipients(message: EmailMessage): string[] {
     ...toAddressList(envelope?.cc ?? message.cc),
     ...toAddressList(envelope?.bcc ?? message.bcc),
   ]
-  return [...new Set(addresses.map(addressToPath))]
+  // Telemetry runs after the adapter has answered, so it must not throw on an address the
+  // adapter accepted or already reported in its receipt.
+  return [...new Set(addresses.map(addressToPathOrRaw).filter((address) => address !== ''))]
 }
 
 async function runHook<T>(
