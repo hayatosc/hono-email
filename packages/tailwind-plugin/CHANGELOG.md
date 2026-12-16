@@ -1,5 +1,13 @@
 # @hono-email/tailwind-plugin
 
+## 0.12.0
+
+### Patch Changes
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`a9ce398`](https://github.com/hayatosc/hono-email/commit/a9ce3983208b3345cddad2f8799c63fed33e980e) Thanks [@hayatosc](https://github.com/hayatosc)! - The plugin now recompiles Tailwind artifacts only when a changed file is one Tailwind scanned, a config input, or a new source file in a scanned directory. Changes to logs, lockfiles, images and similar files no longer trigger full recompiles and preview reloads.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`0553971`](https://github.com/hayatosc/hono-email/commit/05539716da42092d0ab6f3a43ee3eca73f4b363b) Thanks [@hayatosc](https://github.com/hayatosc)! - The plugin now injects the Tailwind artifact when `Tailwind` is imported alongside a default import (`import Email, { Tailwind } from 'hono-email'`) or through a namespace import used as `<Email.Tailwind>`.
+
 ## 0.11.0
 
 No changes in this release.

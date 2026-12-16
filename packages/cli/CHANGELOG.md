@@ -1,5 +1,25 @@
 # @hono-email/cli
 
+## 0.12.0
+
+### Patch Changes
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`ecf4098`](https://github.com/hayatosc/hono-email/commit/ecf4098cb108289d595baec5422a425e02d1bd2c) Thanks [@hayatosc](https://github.com/hayatosc)! - `hono-email check` and `hono-email export` now load the email Tailwind plugin the same way `preview` does in `auto` mode, so templates using `<Tailwind>` render instead of failing. A project without `@hono-email/tailwind-plugin` installed works as before.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`a2602fe`](https://github.com/hayatosc/hono-email/commit/a2602fecb695ed8a6bbbdb4e06ad394dd79f7d0f) Thanks [@hayatosc](https://github.com/hayatosc)! - Answer a request with a malformed `Host` header with 400 instead of crashing the preview server.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`25cde0f`](https://github.com/hayatosc/hono-email/commit/25cde0fb5812b061ef683e66867c63ce2e0252e3) Thanks [@hayatosc](https://github.com/hayatosc)! - The preview API now answers `415` to a `POST` that is not `application/json` and `413` to a body over 1 MiB, so a cross-site form or simple request can no longer trigger template renders.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`c4b3fb5`](https://github.com/hayatosc/hono-email/commit/c4b3fb5054d326761732feeb5d11023b99bac129) Thanks [@hayatosc](https://github.com/hayatosc)! - `startPreviewServer` now closes its Vite server when it fails to start, for example when the port is in use, so watchers no longer keep the process alive.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`93f4b3e`](https://github.com/hayatosc/hono-email/commit/93f4b3effb85a5e594729f7eeb3a67502dabf4a3) Thanks [@hayatosc](https://github.com/hayatosc)! - The preview server, when bound to a loopback address (the default), now refuses requests whose `Host` is not `localhost`, a `*.localhost` name or an IP literal on every route, not only those Vite serves. This blocks DNS-rebinding access to `/api` and `/static`. Binding `--host` to another address keeps accepting any host name.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`9ae0084`](https://github.com/hayatosc/hono-email/commit/9ae008430a39004d991b332a31bd13f7191df551) Thanks [@hayatosc](https://github.com/hayatosc)! - Template discovery skips `*.test.*`, `*.spec.*` and `*.stories.*` files, so tests and stories kept next to email templates no longer appear in the preview list or make `check` and `export` fail with "No exported component function found".
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`1f46693`](https://github.com/hayatosc/hono-email/commit/1f46693ff95f4e28ee6b9977fb1690c7e6625ec9) Thanks [@hayatosc](https://github.com/hayatosc)! - Template discovery now warns when two files map to the same template name (such as `foo-bar.tsx` and `FooBar.tsx`), and `export` fails instead of silently overwriting when two templates would write the same output file.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`6963d2f`](https://github.com/hayatosc/hono-email/commit/6963d2f016b3839f22488f3f28a1546c7c505722) Thanks [@hayatosc](https://github.com/hayatosc)! - A component's own `previewProps` property (as used by named-export templates) is now read as the props schema when the module has no `previewProps` export, so its defaults and required fields apply in the preview, `check` and `export`.
+
 ## 0.11.0
 
 ### Minor Changes
