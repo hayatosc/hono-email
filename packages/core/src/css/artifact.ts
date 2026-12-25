@@ -1,17 +1,28 @@
 import { isImportantValue } from '../style'
-import * as csstree from './csstree'
 import {
   escapeSelector,
   normalizeCssValue,
   normalizeDeclarations,
+  normalizeInScope,
   normalizeMediaQuery,
-  resolveCssVariables,
 } from './normalize'
+import {
+  cssVariables as references,
+  parseCss,
+  readCssEscape,
+  trimCss,
+  type CssNode,
+} from './parser'
 
 /** Class-indexed inline and head styles, with CSS source order and selector metadata. */
 export type CssBuildArtifact = {
   classes: string[]
   headCssByClass: Record<string, string>
+  headRules?: HeadRule[]
+  variableContext?: {
+    theme: Record<string, string>
+    rules: { classToken: string; declarations: CssNode[] }[]
+  }
   inlineStylesByClass: Record<string, Record<string, string>>
   inlineStyleOrderByClass?: Record<string, Record<string, number>>
   renamedClasses: Record<string, string>
@@ -25,17 +36,7 @@ export type BuildCssArtifactOptions = {
 }
 
 const uniqueClasses = (classes: string[]): string[] =>
-  Array.from(
-    new Set(classes.map((className) => className.trim()).filter((className) => className !== '')),
-  )
-
-const childNodes = (node: csstree.Atrule | csstree.Rule): csstree.CssNode[] =>
-  node.block ? [...node.block.children] : []
-
-const getParams = (node: csstree.Atrule): string =>
-  node.prelude ? csstree.generate(node.prelude) : ''
-
-const decodeEscapedClassToken = (value: string): string => value.replace(/\\(.)/g, '$1')
+  Array.from(new Set(classes.map(trimCss).filter((className) => className !== '')))
 
 const CLASS_TOKEN_TERMINATORS = new Set([':', ' ', '>', '+', '~', '[', ',', '.'])
 const PSEUDO_SUFFIX_PATTERN = /^(?::[a-zA-Z][a-zA-Z-]*(?:\([^)]*\))?)+$/
@@ -53,12 +54,10 @@ const readClassToken = (
     }
 
     if (character === '\\') {
-      const escaped = selector[index + 1]
-      if (!escaped) {
-        return undefined
-      }
-      token += `${character}${escaped}`
-      index += 1
+      const { text, end } = readCssEscape(selector, index)
+      if (!text || /[\r\n\f]/.test(text)) return undefined
+      token += text
+      index = end - 1
       continue
     }
 
@@ -69,7 +68,7 @@ const readClassToken = (
     token += character
   }
 
-  return token === '' ? undefined : { token: decodeEscapedClassToken(token), end: index }
+  return token === '' ? undefined : { token, end: index }
 }
 
 const extractClassTokens = (selector: string): string[] => {
@@ -98,7 +97,7 @@ const unsupportedSelector = (selector: string): ParsedSelector => {
 }
 
 const parseSelector = (selector: string): ParsedSelector => {
-  const trimmed = selector.trim()
+  const trimmed = trimCss(selector)
   if (!trimmed.startsWith('.')) {
     return unsupportedSelector(trimmed)
   }
@@ -122,48 +121,42 @@ const parseSelector = (selector: string): ParsedSelector => {
 
 const renameVariantToken = (token: string): string => token.replaceAll(':', '-')
 
-const extractDeclarationsFromNodes = (nodes: csstree.CssNode[]): Record<string, string> => {
-  const declarations: Record<string, string> = {}
-
-  for (const node of nodes) {
-    if (node.type === 'Declaration') {
-      declarations[node.property] = csstree.generate(node.value)
-    }
-  }
-
-  return declarations
+const setOwn = (target: Record<string, unknown>, key: string, value: unknown): void => {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
 }
 
-const serializeDeclarations = (declarations: Record<string, string>, important: boolean): string =>
-  Object.entries(declarations)
-    .map(([property, value]) => `${property}:${value}${important ? ' !important' : ''}`)
-    .join(';')
+const ownValue = <T>(record: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined
 
-// An `!important` class rule (Tailwind's `!` prefix) beats the element's own inline style
-// and later rules in the browser, so the inlined value keeps the flag for the merge to see.
-const markImportantDeclarations = (
-  normalized: Record<string, string>,
-  source: Record<string, string>,
-  importantProperties: ReadonlySet<string>,
+export const normalizeRule = (
+  nodes: CssNode[],
   cssVariables: Record<string, string>,
+  normalize: typeof normalizeDeclarations = normalizeDeclarations,
 ): Record<string, string> => {
-  if (importantProperties.size === 0) return normalized
-
-  const marked = { ...normalized }
-  for (const property of importantProperties) {
-    const value = source[property]
-    if (value === undefined) continue
-    // One source property can expand to several (`padding-inline`), so the flag follows
-    // whatever it normalizes into.
-    for (const output of Object.keys(normalizeDeclarations({ [property]: value }, cssVariables))) {
-      const current = marked[output]
-      if (current !== undefined && !isImportantValue(current)) {
-        marked[output] = `${current} !important`
-      }
+  const declarations: Record<string, string> = {}
+  const important = new Set<string>()
+  for (const priority of [false, true]) {
+    for (const node of nodes) {
+      if (node.type !== 'Declaration' || node.important !== priority) continue
+      delete declarations[node.property]
+      setOwn(declarations, node.property, node.value)
+      if (priority) important.add(node.property)
     }
   }
-  return marked
+  return normalize(declarations, cssVariables, important)
 }
+
+const serializeDeclarations = (declarations: Record<string, string>): string =>
+  Object.entries(declarations)
+    .map(([property, value]) =>
+      isImportantValue(value) ? `${property}:${value}` : `${property}:${value} !important`,
+    )
+    .join(';')
 
 const mergeStylesByClass = (
   target: Record<string, Record<string, string>>,
@@ -172,118 +165,122 @@ const mergeStylesByClass = (
   declarations: Record<string, string>,
   ruleOrder: number,
 ): void => {
-  target[classToken] = {
-    ...target[classToken],
-    ...declarations,
+  const styles = ownValue(target, classToken) ?? {}
+  const orderByProperty = ownValue(orderTarget, classToken) ?? {}
+  for (const [property, value] of Object.entries(declarations)) {
+    const previous = ownValue(styles, property)
+    if (previous && isImportantValue(previous) && !isImportantValue(value)) continue
+    delete styles[property]
+    setOwn(styles, property, value)
+    setOwn(orderByProperty, property, ruleOrder)
   }
-  const orderByProperty = orderTarget[classToken] ?? {}
-  for (const property of Object.keys(declarations)) {
-    orderByProperty[property] = ruleOrder
-  }
-  orderTarget[classToken] = orderByProperty
+  setOwn(target, classToken, styles)
+  setOwn(orderTarget, classToken, orderByProperty)
 }
 
-const appendMediaRuleByClass = (
-  target: Record<string, string>,
-  classToken: string,
-  mediaQuery: string,
-  declarations: Record<string, string>,
-): void => {
-  const mediaRule = `@media ${mediaQuery}{.${escapeSelector(classToken)}{${serializeDeclarations(declarations, true)}}}`
-  target[classToken] = `${target[classToken] ?? ''}${mediaRule}`
+type HeadRule = {
+  classToken: string
+  pseudo: string
+  mediaQuery: string | string[] | undefined
+  declarations: Record<string, string>
 }
 
-const appendPseudoRuleByClass = (
-  target: Record<string, string>,
-  classToken: string,
-  renamedToken: string,
-  pseudo: string,
-  declarations: Record<string, string>,
-): void => {
-  const pseudoRule = `.${escapeSelector(renamedToken)}${pseudo}{${serializeDeclarations(declarations, true)}}`
-  target[classToken] = `${target[classToken] ?? ''}${pseudoRule}`
+export const renderHeadRule = (rule: HeadRule, name: string): string => {
+  const body = `.${escapeSelector(name)}${rule.pseudo}{${serializeDeclarations(rule.declarations)}}`
+  if (!rule.mediaQuery) return body
+  const queries = Array.isArray(rule.mediaQuery) ? rule.mediaQuery : [rule.mediaQuery]
+  return queries.reduceRight((inner, query) => `@media ${query}{${inner}}`, body)
 }
 
-const collectCssVariables = (nodes: csstree.CssNode[]): Record<string, string> => {
-  const cssVariables: Record<string, string> = {}
+type VariableScope = { values: Record<string, string>; important: Set<string> }
 
-  const collect = (currentNodes: csstree.CssNode[], inThemeLayer: boolean): void => {
+const defineVariable = (scope: VariableScope, node: Extract<CssNode, { type: 'Declaration' }>) => {
+  if (!node.property.startsWith('--')) return
+  if (!node.important && scope.important.has(node.property)) return
+  if (node.important) scope.important.add(node.property)
+  scope.values[node.property] = normalizeCssValue(node.value)
+}
+
+const collectCssVariables = (nodes: CssNode[]): Record<string, string> => {
+  const scope: VariableScope = { values: {}, important: new Set() }
+  const initialValues: Record<string, string> = {}
+
+  const collect = (currentNodes: CssNode[], inThemeLayer: boolean): void => {
     for (const node of currentNodes) {
       if (node.type === 'Declaration' && inThemeLayer && node.property.startsWith('--')) {
-        cssVariables[node.property] = normalizeCssValue(csstree.generate(node.value))
+        defineVariable(scope, node)
         continue
       }
 
       if (node.type === 'Atrule') {
-        if (node.name.toLowerCase() === 'property' && node.prelude !== null) {
-          const propertyName = getParams(node).trim()
-          if (propertyName.startsWith('--')) {
-            const initialValueDecl = childNodes(node).find(
-              (child): child is csstree.Declaration =>
-                child.type === 'Declaration' && child.property.toLowerCase() === 'initial-value',
-            )
-            if (initialValueDecl) {
-              cssVariables[propertyName] = normalizeCssValue(
-                csstree.generate(initialValueDecl.value),
-              )
-            }
+        if (node.name === 'property' && node.params.startsWith('--')) {
+          const initial = node.children.find(
+            (child) =>
+              child.type === 'Declaration' && child.property.toLowerCase() === 'initial-value',
+          )
+          if (initial?.type === 'Declaration') {
+            initialValues[node.params] = normalizeCssValue(initial.value)
           }
         }
 
         const isThemeLayer =
           inThemeLayer ||
-          (node.name.toLowerCase() === 'layer' &&
-            getParams(node)
+          (node.name === 'layer' &&
+            node.params
               .split(',')
               .map((p) => p.trim())
               .includes('theme'))
 
-        collect(childNodes(node), isThemeLayer)
+        collect(node.children, isThemeLayer)
         continue
       }
 
       if (node.type === 'Rule') {
-        const selector = node.prelude ? csstree.generate(node.prelude).trim() : ''
+        const { selector } = node
         if (
           selector === ':root' ||
           selector.startsWith(':root,') ||
           selector.startsWith(':root ')
         ) {
-          for (const child of childNodes(node)) {
+          for (const child of node.children) {
             if (child.type === 'Declaration' && child.property.startsWith('--')) {
-              cssVariables[child.property] = normalizeCssValue(csstree.generate(child.value))
+              defineVariable(scope, child)
             }
           }
         }
-        collect(childNodes(node), inThemeLayer)
+        collect(node.children, inThemeLayer)
       }
     }
   }
 
   collect(nodes, false)
-  return cssVariables
-}
-
-function assertStyleSheet(node: csstree.CssNode): asserts node is csstree.StyleSheet {
-  if (node.type !== 'StyleSheet') {
-    throw new TypeError(`css-tree: expected StyleSheet, got ${node.type}`)
-  }
+  return { ...initialValues, ...scope.values }
 }
 
 /** Builds a reusable email CSS artifact without rendering HTML or compiling Tailwind. */
 export const buildCssArtifact = ({ css, classes }: BuildCssArtifactOptions): CssBuildArtifact => {
   const normalizedClasses = classes ? uniqueClasses(classes) : undefined
-  const parsed = csstree.parse(css)
-  assertStyleSheet(parsed)
-  const rootNodes = [...parsed.children]
+  const rootNodes = parseCss(css)
   const cssVariables = collectCssVariables(rootNodes)
   const inlineStylesByClass: Record<string, Record<string, string>> = {}
   const inlineStyleOrderByClass: Record<string, Record<string, number>> = {}
   const headCssByClass: Record<string, string> = {}
+  const headRules: HeadRule[] = []
+  const importantHeadRules: HeadRule[] = []
+  const variableContext: CssBuildArtifact['variableContext'] = { theme: cssVariables, rules: [] }
+  let usesVariables = false
   const renamedClasses: Record<string, string> = {}
   const discoveredClasses: string[] = []
   const discoveredClassSet = new Set<string>()
   const droppedClassSet = new Set<string>()
+  type Variable = {
+    pseudo: string
+    conditions: string[]
+    declaration: Extract<CssNode, { type: 'Declaration' }>
+  }
+  const variables = new Map<string, Variable[]>()
+  const pendingHead: (() => void)[] = []
+  const scopes = new Map<string, VariableScope>()
   let ruleOrder = 0
 
   const registerClass = (classToken: string): void => {
@@ -293,14 +290,13 @@ export const buildCssArtifact = ({ css, classes }: BuildCssArtifactOptions): Css
     }
   }
 
-  const processNodes = (nodes: csstree.CssNode[], activeMediaQuery?: string): void => {
+  const processNodes = (nodes: CssNode[], queries: string[] = []): void => {
     for (const node of nodes) {
       if (node.type === 'Atrule') {
-        if (node.name.toLowerCase() === 'media') {
-          processNodes(childNodes(node), normalizeMediaQuery(getParams(node)))
-        } else {
-          processNodes(childNodes(node), activeMediaQuery)
-        }
+        processNodes(
+          node.children,
+          node.name === 'media' ? [...queries, normalizeMediaQuery(node.params)] : queries,
+        )
         continue
       }
 
@@ -310,7 +306,7 @@ export const buildCssArtifact = ({ css, classes }: BuildCssArtifactOptions): Css
 
       const currentRuleOrder = ruleOrder
       ruleOrder += 1
-      const selector = parseSelector(csstree.generate(node.prelude))
+      const selector = parseSelector(node.selector)
       if (selector.kind === 'unsupported') {
         for (const classToken of selector.tokens) {
           registerClass(classToken)
@@ -323,83 +319,103 @@ export const buildCssArtifact = ({ css, classes }: BuildCssArtifactOptions): Css
 
       const classToken = selector.token
       registerClass(classToken)
+      const pseudo = selector.kind === 'pseudo' ? selector.pseudo : ''
+      if (pseudo) setOwn(renamedClasses, classToken, renameVariantToken(classToken))
 
-      const directDeclarations: Record<string, string> = {}
-      const importantProperties = new Set<string>()
-      for (const child of childNodes(node)) {
-        if (child.type === 'Declaration') {
-          directDeclarations[child.property] = csstree.generate(child.value)
-          if (child.important) importantProperties.add(child.property)
-          else importantProperties.delete(child.property)
-          continue
-        }
-
-        if (child.type === 'Atrule' && child.name.toLowerCase() === 'media') {
-          const nestedMediaQuery = normalizeMediaQuery(getParams(child))
-          const nestedDeclarations = normalizeDeclarations(
-            extractDeclarationsFromNodes(childNodes(child)),
-            cssVariables,
-          )
-          if (Object.keys(nestedDeclarations).length > 0) {
-            appendMediaRuleByClass(headCssByClass, classToken, nestedMediaQuery, nestedDeclarations)
+      const resolveScope = (conditions: string[]): VariableScope => {
+        const candidates = variables.get(classToken)
+        if (!candidates) return { values: cssVariables, important: new Set() }
+        const key = JSON.stringify([classToken, pseudo, conditions])
+        const cached = scopes.get(key)
+        if (cached) return cached
+        const scope: VariableScope = { values: { ...cssVariables }, important: new Set() }
+        for (const state of pseudo ? ['', pseudo] : ['']) {
+          for (const candidate of candidates) {
+            if (candidate.pseudo !== state) continue
+            if (!candidate.conditions.every((query) => conditions.includes(query))) continue
+            defineVariable(scope, candidate.declaration)
           }
         }
+        scopes.set(key, scope)
+        return scope
       }
-
-      const normalizedDirectDeclarations = normalizeDeclarations(directDeclarations, cssVariables)
-      if (Object.keys(normalizedDirectDeclarations).length === 0) {
-        continue
-      }
-
-      if (selector.kind === 'pseudo') {
-        const renamedToken = renameVariantToken(classToken)
-        renamedClasses[classToken] = renamedToken
-        appendPseudoRuleByClass(
-          headCssByClass,
-          classToken,
-          renamedToken,
-          selector.pseudo,
-          normalizedDirectDeclarations,
+      const appendHead = (children: CssNode[], conditions: string[]) => {
+        const scope = resolveScope(conditions)
+        const mediaQuery = conditions.length > 1 ? conditions : conditions[0]
+        const active = children.filter(
+          (node) =>
+            node.type === 'Declaration' && (node.important || !scope.important.has(node.property)),
         )
-        continue
+        const entries = Object.entries(normalizeRule(active, scope.values, normalizeInScope))
+        for (const priority of [false, true]) {
+          const group = entries.filter(([, value]) => isImportantValue(value) === priority)
+          if (!group.length) continue
+          const target = priority ? importantHeadRules : headRules
+          target.push({ classToken, pseudo, mediaQuery, declarations: Object.fromEntries(group) })
+        }
       }
-
-      if (activeMediaQuery) {
-        appendMediaRuleByClass(
-          headCssByClass,
-          classToken,
-          activeMediaQuery,
-          normalizedDirectDeclarations,
-        )
-      } else {
-        mergeStylesByClass(
-          inlineStylesByClass,
-          inlineStyleOrderByClass,
-          classToken,
-          markImportantDeclarations(
-            normalizedDirectDeclarations,
-            directDeclarations,
-            importantProperties,
-            cssVariables,
-          ),
-          currentRuleOrder,
-        )
+      const visitBlock = (children: CssNode[], conditions: string[]): CssNode[] => {
+        const inHead = pseudo || conditions.length > 0
+        let pending: CssNode[] = []
+        for (const child of children) {
+          if (child.type === 'Declaration') {
+            if (child.property.startsWith('--')) {
+              const list = variables.get(classToken) ?? []
+              list.push({ pseudo, conditions, declaration: child })
+              variables.set(classToken, list)
+            }
+            pending.push(child)
+          }
+          if (child.type !== 'Atrule' || child.name !== 'media') continue
+          if (inHead && pending.length) {
+            const segment = pending
+            pendingHead.push(() => appendHead(segment, conditions))
+            pending = []
+          }
+          visitBlock(child.children, [...conditions, normalizeMediaQuery(child.params)])
+        }
+        if (!inHead) return pending
+        if (pending.length) pendingHead.push(() => appendHead(pending, conditions))
+        return []
       }
+      const direct = visitBlock(node.children, queries)
+      if (!direct.length) continue
+      usesVariables ||= direct.some(
+        (child) => child.type === 'Declaration' && !references(child.value).next().done,
+      )
+      variableContext.rules.push({ classToken, declarations: direct })
+      const normalized = normalizeRule(direct, cssVariables)
+      if (!Object.keys(normalized).length) continue
+      mergeStylesByClass(
+        inlineStylesByClass,
+        inlineStyleOrderByClass,
+        classToken,
+        normalized,
+        currentRuleOrder,
+      )
     }
   }
 
   processNodes(rootNodes)
+  for (const emit of pendingHead) emit()
+  for (const rule of importantHeadRules) headRules.push(rule)
 
-  for (const classToken of Object.keys(headCssByClass)) {
-    const existingCss = headCssByClass[classToken]
-    if (existingCss?.includes('var(')) {
-      headCssByClass[classToken] = resolveCssVariables(existingCss, cssVariables)
-    }
+  const reserved = new Set([...discoveredClasses, ...(normalizedClasses ?? [])])
+  for (const [original, renamed] of Object.entries(renamedClasses)) {
+    if (reserved.has(renamed) && original !== renamed) delete renamedClasses[original]
+    else reserved.add(renamed)
+  }
+  for (const rule of headRules) {
+    const token = rule.classToken
+    const css = renderHeadRule(rule, ownValue(renamedClasses, token) ?? token)
+    setOwn(headCssByClass, token, (ownValue(headCssByClass, token) ?? '') + css)
   }
 
   return {
     classes: normalizedClasses ?? discoveredClasses,
     headCssByClass,
+    ...(headRules.length ? { headRules } : {}),
+    ...(usesVariables ? { variableContext } : {}),
     inlineStylesByClass,
     inlineStyleOrderByClass,
     renamedClasses,

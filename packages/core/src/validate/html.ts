@@ -1,4 +1,6 @@
-import { collectCssDeclarations } from '../css/csstree'
+import { decodeHTMLAttribute as decodeHtmlAttributeValue } from 'entities'
+
+import { collectCssDeclarations, cssUrls } from '../css/parser'
 import { rawTextElement, tokenizeHtml } from '../html-tokenizer'
 import { ALWAYS_BLOCKED_TAGS, EMAIL_CLIENT_NAMES, type EmailClient } from './caniemail'
 import { clientData, tables } from './caniemail-data'
@@ -29,47 +31,115 @@ const getClientCompatibility = (
     : undefined
 }
 
-const CSS_COMMENT_PATTERN = /\/\*[\s\S]*?\*\//g
 const IMPORTANT_PATTERN = /\s*!important\b/gi
-// Starting only at a name boundary keeps matching linear: a long run with no colon is
-// otherwise rescanned from each of its positions.
-const CSS_DECLARATION_PATTERN = /(?<![a-z0-9-])([a-z0-9-]+)\s*:\s*([^;}{]+)/gi
-const CSS_URL_PATTERN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi
 const DANGEROUS_URL_SCHEMES = new Set(['data', 'file', 'javascript', 'vbscript'])
 const DANGEROUS_CSS_URL_SCHEMES = new Set(['file', 'javascript', 'vbscript'])
 
-const stripCssComments = (cssText: string): string => cssText.replace(CSS_COMMENT_PATTERN, ' ')
+const stripCssComments = (cssText: string): string => {
+  let stripped = ''
+  let index = 0
+  while (index < cssText.length) {
+    const char = cssText[index] ?? ''
+    if (char === '/' && cssText[index + 1] === '*') {
+      const end = cssText.indexOf('*/', index + 2)
+      stripped += ' '
+      index = end < 0 ? cssText.length : end + 2
+      continue
+    }
+    if (char === '"' || char === "'") {
+      const quote = char
+      stripped += char
+      index += 1
+      while (index < cssText.length) {
+        const inner = cssText[index] ?? ''
+        stripped += inner
+        index += 1
+        if (inner === '\\') {
+          if (index < cssText.length) {
+            stripped += cssText[index] ?? ''
+            index += 1
+          }
+          continue
+        }
+        if (inner === quote || inner === '\n' || inner === '\r' || inner === '\f') break
+      }
+      continue
+    }
+    if (char === 'u' || char === 'U') {
+      const lower = cssText.slice(index, index + 4).toLowerCase()
+      if (lower === 'url(' && !/[\w-]/.test(cssText[index - 1] ?? '')) {
+        const end = cssText.indexOf(')', index + 4)
+        stripped += cssText.slice(index, end < 0 ? cssText.length : end + 1)
+        index = end < 0 ? cssText.length : end + 1
+        continue
+      }
+    }
+    if (char === '\\' && index + 1 < cssText.length) {
+      stripped += cssText.slice(index, index + 2)
+      index += 2
+      continue
+    }
+    stripped += char
+    index += 1
+  }
+  return stripped
+}
 
 const normalizeCssValue = (value: string): string =>
   stripCssComments(value).replace(IMPORTANT_PATTERN, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
 
-const decodeHtmlAttributeValue = (value: string): string =>
-  value.replace(/&(#x[0-9a-f]+|#\d+|colon|tab|newline);?/giu, (entity, body: string) => {
-    const normalized = body.toLowerCase()
-    if (normalized.startsWith('#x')) {
-      const codePoint = Number.parseInt(normalized.slice(2), 16)
-      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
+const CSS_HEX_DIGIT_PATTERN = /[0-9a-f]/i
+const CSS_WHITESPACE_PATTERN = /[\t\n\f\r ]/
+// CSS escapes can encode property names, function names, and URL schemes (for example
+// `\6a avascript:`); decode them before security checks that inspect token text.
+const decodeCssEscapes = (value: string): string => {
+  let decoded = ''
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]
+    if (char !== '\\') {
+      decoded += char
+      continue
     }
-
-    if (normalized.startsWith('#')) {
-      const codePoint = Number.parseInt(normalized.slice(1), 10)
-      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity
+    const next = value[index + 1]
+    if (next === undefined) {
+      decoded += '\uFFFD'
+      break
     }
-
-    if (normalized === 'colon') {
-      return ':'
+    if (next === '\n' || next === '\f') {
+      index += 1
+      continue
     }
-
-    if (normalized === 'tab') {
-      return '\t'
+    if (next === '\r') {
+      index += value[index + 2] === '\n' ? 2 : 1
+      continue
     }
-
-    if (normalized === 'newline') {
-      return '\n'
+    let cursor = index + 1
+    let hex = ''
+    while (
+      cursor < value.length &&
+      hex.length < 6 &&
+      CSS_HEX_DIGIT_PATTERN.test(value[cursor] ?? '')
+    ) {
+      hex += value[cursor]
+      cursor += 1
     }
-
-    return entity
-  })
+    if (hex.length > 0) {
+      if (CSS_WHITESPACE_PATTERN.test(value[cursor] ?? '')) {
+        cursor += value[cursor] === '\r' && value[cursor + 1] === '\n' ? 2 : 1
+      }
+      let codePoint = Number.parseInt(hex, 16)
+      if (codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+        codePoint = 0xfffd
+      }
+      decoded += String.fromCodePoint(codePoint)
+      index = cursor - 1
+      continue
+    }
+    decoded += next
+    index += 1
+  }
+  return decoded
+}
 
 const getUrlScheme = (value: string): string | undefined => {
   const decoded = decodeHtmlAttributeValue(value).trim()
@@ -447,9 +517,8 @@ const collectCssWarnings = (
 }
 
 const validateCssUrls = (property: string, value: string, warnings: Set<string>): void => {
-  for (const match of value.matchAll(CSS_URL_PATTERN)) {
-    const rawUrl = (match[1] ?? match[2] ?? match[3] ?? '').trim()
-    const scheme = getUrlScheme(rawUrl)
+  for (const url of cssUrls(value)) {
+    const scheme = getUrlScheme(decodeCssEscapes(url).trim())
     if (scheme === undefined) {
       continue
     }
@@ -474,19 +543,20 @@ const validateCssDeclarations = (
   warningClients: EmailClient[],
   declarationBlocksOnly = false,
 ): void => {
-  const normalizedCssText = stripCssComments(cssText)
+  const normalizedCssText = decodeCssEscapes(stripCssComments(cssText))
   collectCssWarnings(normalizedCssText, warnings, warningClients)
 
-  const declarations = declarationBlocksOnly
-    ? collectCssDeclarations(normalizedCssText)
-    : Array.from(normalizedCssText.matchAll(CSS_DECLARATION_PATTERN), (match) => ({
-        property: match[1] ?? '',
-        value: match[2] ?? '',
-      }))
+  // Parse before decoding escapes: an escaped quote is a literal token character in CSS,
+  // not a string delimiter that can absorb following declarations.
+  const declarations = collectCssDeclarations(cssText, {
+    declarationList: !declarationBlocksOnly,
+    validateSplitProperties: true,
+  })
 
   for (const declaration of declarations) {
-    const property = declaration.property.toLowerCase()
-    const normalizedValue = normalizeCssValue(declaration.value)
+    const property = decodeCssEscapes(declaration.property).toLowerCase()
+    const decodedValue = decodeCssEscapes(declaration.value)
+    const normalizedValue = normalizeCssValue(decodedValue)
 
     if (!property || !normalizedValue) {
       continue
@@ -569,11 +639,12 @@ const validateStyleAttributes = (
     const cssText = tag.attributes.get('style')
 
     if (cssText && cssText.trim() !== '') {
+      const decodedCssText = decodeHtmlAttributeValue(cssText)
       // The preview container is never displayed, so client-support warnings there cannot
       // matter; its CSS is still validated, so strict-mode errors (unsafe URLs, var()) throw.
       const target =
         tag.attributes.get('data-hono-email-preview') === 'true' ? new Set<string>() : warnings
-      validateCssDeclarations(cssText, target, warningClients)
+      validateCssDeclarations(decodedCssText, target, warningClients)
     }
   }
 }
