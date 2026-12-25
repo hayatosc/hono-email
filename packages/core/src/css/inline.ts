@@ -30,10 +30,12 @@ const classNames = (attributes: AttributePair[]): string[] =>
 const readAttributes = (tag: HtmlTagToken): AttributePair[] =>
   parseAttributePairs(tag.raw.slice(tag.nameEnd - tag.start, tag.selfClosing ? -2 : -1))
 
+const rawTextTags = new Set(['xmp', 'iframe', 'noembed', 'noframes'])
+
 /** Collects unique class tokens in document order. */
 export const collectCssClassesFromHtml = async (html: string): Promise<string[]> => {
   const classes = new Set<string>()
-  for (const tag of tokenizeHtml(html)) {
+  for (const tag of tokenizeHtml(html, { rawTextTags })) {
     if (tag.type !== 'tag' || tag.closing) continue
     for (const name of classNames(readAttributes(tag))) classes.add(name)
   }
@@ -123,7 +125,7 @@ export const inlineCssArtifact = async (
   const usedDroppedClasses = new Set<string>()
   let transformed = ''
 
-  for (const tag of tokenizeHtml(html)) {
+  for (const tag of tokenizeHtml(html, { rawTextTags })) {
     if (tag.type !== 'tag' || tag.closing) {
       transformed += tag.raw
       continue

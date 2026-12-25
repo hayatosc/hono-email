@@ -5,6 +5,15 @@ import { buildCssArtifact } from './artifact'
 import { collectCssClassesFromHtml, inlineCssArtifact, wrapGeneratedHeadCss } from './inline'
 
 describe('inlineCssArtifact', () => {
+  test('leaves class-like markup inside raw text untouched', async () => {
+    const artifact = buildCssArtifact({ css: '.a{color:red}' })
+    for (const tag of ['xmp', 'iframe', 'noembed', 'noframes']) {
+      const html = `<${tag}><p class="a">literal</p></${tag}>`
+      expect(await collectCssClassesFromHtml(html)).toEqual([])
+      expect((await inlineCssArtifact(html, artifact)).html).toBe(html)
+    }
+  })
+
   test('uses CSS declaration order and preserves explicit style precedence', async () => {
     const artifact = buildCssArtifact({
       css: '.padding { padding: 1rem; color: red; } .top { padding-top: 2rem; }',
