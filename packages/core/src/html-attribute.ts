@@ -1,20 +1,22 @@
 export type AttributePair = {
+  start: number
+  end: number
   name: string
   value: string | undefined
+  valueStart: number | undefined
 }
 
-const ATTRIBUTE_NAME_END_PATTERN = /[\s=/><]/
+const ATTRIBUTE_NAME_END_PATTERN = /[\t\n\f\r =/>]/
+const WHITESPACE_PATTERN = /[\t\n\f\r ]/
+const UNQUOTED_VALUE_END_PATTERN = /[\t\n\f\r >]/
 
-const WHITESPACE_PATTERN = /\s/
-
-const UNQUOTED_VALUE_END_PATTERN = /[\s"'=<>]/
-
-const parseAttributePairs = (attributes: string): AttributePair[] => {
+export const parseAttributePairs = (attributes: string): AttributePair[] => {
   const pairs: AttributePair[] = []
   let index = 0
   const length = attributes.length
 
   while (index < length) {
+    const start = index
     while (index < length && WHITESPACE_PATTERN.test(attributes[index] ?? '')) {
       index += 1
     }
@@ -26,7 +28,8 @@ const parseAttributePairs = (attributes: string): AttributePair[] => {
     while (index < length && !ATTRIBUTE_NAME_END_PATTERN.test(attributes[index] ?? '')) {
       index += 1
     }
-    const name = attributes.slice(nameStart, index).toLowerCase()
+    const nameEnd = index
+    const name = attributes.slice(nameStart, nameEnd).toLowerCase()
     if (name === '') {
       index += 1
       continue
@@ -37,6 +40,7 @@ const parseAttributePairs = (attributes: string): AttributePair[] => {
     }
 
     let value: string | undefined
+    let valueStart: number | undefined
     if (attributes[index] === '=') {
       index += 1
       while (index < length && WHITESPACE_PATTERN.test(attributes[index] ?? '')) {
@@ -46,7 +50,7 @@ const parseAttributePairs = (attributes: string): AttributePair[] => {
       const quote = attributes[index]
       if (quote === '"' || quote === "'") {
         index += 1
-        const valueStart = index
+        valueStart = index
         while (index < length && attributes[index] !== quote) {
           index += 1
         }
@@ -55,7 +59,7 @@ const parseAttributePairs = (attributes: string): AttributePair[] => {
           index += 1
         }
       } else {
-        const valueStart = index
+        valueStart = index
         while (index < length && !UNQUOTED_VALUE_END_PATTERN.test(attributes[index] ?? '')) {
           index += 1
         }
@@ -63,7 +67,8 @@ const parseAttributePairs = (attributes: string): AttributePair[] => {
       }
     }
 
-    pairs.push({ name, value })
+    if (value === undefined) index = nameEnd
+    pairs.push({ name, value, valueStart, start, end: index })
   }
 
   return pairs
