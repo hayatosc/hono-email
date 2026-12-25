@@ -153,6 +153,6 @@
     "webpack": "^5.113.0"
   },
   "peerDependencies": {
-    "hono-email": ">=0.4.0 <1.0.0"
+    "hono-email": "^1.0.0"
   }
 }
