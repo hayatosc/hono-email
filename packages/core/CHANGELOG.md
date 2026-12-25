@@ -1,5 +1,189 @@
 # hono-email
 
+## 1.0.0
+
+### Major Changes
+
+- [#222](https://github.com/hayatosc/hono-email/pull/222) [`081376e`](https://github.com/hayatosc/hono-email/commit/081376ec6e0c0e131d71da421b06fac62ac56476) Thanks [@hayatosc](https://github.com/hayatosc)! - Replace `css-tree` and `htmlrewriter` with email-specific CSS parsing and HTML rewriting. Markdown loads on demand and retains GFM and default sanitization. Deployments no longer need the `htmlrewriter` WebAssembly asset.
+
+  Upgrade the core, Tailwind plugin and CLI together and rebuild generated CSS artifacts. When classes conflict, stylesheet order now determines the winner rather than the order of the HTML class attribute. Strict validation also rejects previously missed escaped declarations and encoded URLs. Review templates that relied on class order or passed these values through validation.
+
+### Minor Changes
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`c4848c0`](https://github.com/hayatosc/hono-email/commit/c4848c09a75de2bcdbc77c52d617e45f93ebde9d) Thanks [@hayatosc](https://github.com/hayatosc)! - Every built-in adapter now turns `EmailMessage.unsubscribe` into `List-Unsubscribe` and `List-Unsubscribe-Post` headers, so calling `adapter.send()` directly no longer drops them. A header of the same name in `headers` still takes precedence.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`ca18ad6`](https://github.com/hayatosc/hono-email/commit/ca18ad6a85eebba1cad951ff43ed08083006a66a) Thanks [@hayatosc](https://github.com/hayatosc)! - `Link` and `LinkButton` no longer add `target="_blank"` by default. Email clients ignore or override `target` (caniemail lists it as unsupported), and the default made every email that used these components fail `onWarning: 'error'`. Pass `target` explicitly if you need it.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`6b8b439`](https://github.com/hayatosc/hono-email/commit/6b8b4391eadc884be21bbfee9ef321f2d6881cc0) Thanks [@hayatosc](https://github.com/hayatosc)! - A send request that times out is no longer resent. The Resend, SendGrid, Postmark and Mailgun adapters and Cloudflare's `RESTConnector` stop retrying once a request reaches `timeout`, and report it as `category: 'timeout'` with `permanent: true`, so `FallbackAdapter` does not send it to the next adapter either. The SES adapter does the same for an SDK request timeout. 429, 5xx and connection failures without a timeout are still retried.
+
+### Patch Changes
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`499e7d0`](https://github.com/hayatosc/hono-email/commit/499e7d0076d29055ecf370d5c5fd86c5f833e2ea) Thanks [@hayatosc](https://github.com/hayatosc)! - When fetching an attachment URL fails (error status, or a body over `maxAttachmentSize`), the response body is now cancelled instead of being left open.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`169e284`](https://github.com/hayatosc/hono-email/commit/169e284442cfd095433b9500c1eb3a555ca1b528) Thanks [@hayatosc](https://github.com/hayatosc)! - Base64 attachment content with data after the `=` padding (for example two encodings joined together) or a dangling final character now throws `EmailValidationError` instead of being silently truncated. Unpadded base64 is still accepted.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`2cc36ef`](https://github.com/hayatosc/hono-email/commit/2cc36ef48b3890babf0dce6f958a47bf2f385630) Thanks [@hayatosc](https://github.com/hayatosc)! - Bun SMTP connector: write the rest of a partially written chunk from Bun's `drain` callback. Large messages were truncated because `Bun.connect` sockets do not buffer.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`51e63c0`](https://github.com/hayatosc/hono-email/commit/51e63c0c629532b365c09afbddd9864879d82836) Thanks [@hayatosc](https://github.com/hayatosc)! - `Card` writes a width it cannot express as an HTML attribute (such as `30rem`) as a CSS width instead of `width="30rem"`, which clients read as 30px. Pixel widths are written as a plain number (`width="600"`).
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`26f2d16`](https://github.com/hayatosc/hono-email/commit/26f2d160d9fd7afe158e27f173915796d5e1a9af) Thanks [@hayatosc](https://github.com/hayatosc)! - The Cloudflare adapter now sends bare addresses for string addresses such as `'Shop <shop@example.com>'`, keeping the display name for `from` and `replyTo` where the API accepts one, and `RESTConnector` ignores a trailing `/` in `apiBaseUrl`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`2c2b832`](https://github.com/hayatosc/hono-email/commit/2c2b8322c6bc8c9d3464faeec1a983b018ff66b9) Thanks [@hayatosc](https://github.com/hayatosc)! - The Cloudflare REST connector treats a 2xx response whose body cannot be read as a permanent failure, so FallbackAdapter does not send the message a second time.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`f3bc775`](https://github.com/hayatosc/hono-email/commit/f3bc775d17e4e2fac5ad112e2cee00c0b3fdfc9e) Thanks [@hayatosc](https://github.com/hayatosc)! - Components such as `Text`, `Heading`, `Hr`, and `LinkButton` keep a string `style` prop instead of dropping it, and read margins and padding from it.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`ab24843`](https://github.com/hayatosc/hono-email/commit/ab24843f425d79a0a1e002c15fdf404b0d1f87c0) Thanks [@hayatosc](https://github.com/hayatosc)! - `<Conditional mso>` no longer leaks its content to every client when the children contain an HTML comment. A plain comment ended the `[if mso]` comment early; it is now dropped, and another conditional such as `[if gte mso 9]` is emitted next to the branch as `[if (mso)&(gte mso 9)]`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`04e1d3a`](https://github.com/hayatosc/hono-email/commit/04e1d3a6098fe9b6dafa5b63503cbdab271f362b) Thanks [@hayatosc](https://github.com/hayatosc)! - `<Conditional>` no longer leaks Outlook-only content to other clients when its children emit their own conditional comments, as `LinkButton` does. Nested conditionals inside a branch are flattened to match the branch's condition.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`9c312ed`](https://github.com/hayatosc/hono-email/commit/9c312ed928133240709f223a4c8990dd5adb8f78) Thanks [@hayatosc](https://github.com/hayatosc)! - CSS inlining now resolves `var()` against custom properties set in the same rule before falling back to theme or `@property` initial values, so Tailwind v4 `shadow-*` and `ring-*` utilities keep their shadows.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`7306d97`](https://github.com/hayatosc/hono-email/commit/7306d97ef7f991e338613d7f80fae795b279a651) Thanks [@hayatosc](https://github.com/hayatosc)! - CSS inlining now expands logical border longhands such as `border-inline-width` and `border-block-start-color` (emitted by Tailwind v4 for `border-x`, `border-s` and similar), and splits two-value axis shorthands like `padding-block: 4px 8px` into their start and end sides.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`087368e`](https://github.com/hayatosc/hono-email/commit/087368e3d5f5da66c8c5d6a62b6e61943106800a) Thanks [@hayatosc](https://github.com/hayatosc)! - CSS inlining no longer replaces class names such as `toString` or `constructor` with `Object.prototype` functions.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`415cbb9`](https://github.com/hayatosc/hono-email/commit/415cbb92cf9e18cd1a331d5907f6559fd878b391) Thanks [@hayatosc](https://github.com/hayatosc)! - Data URI attachments accept percent-escapes that are not UTF-8 (such as `%FF`), as RFC 2397 allows.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`e2509de`](https://github.com/hayatosc/hono-email/commit/e2509dea19c62351640eeeadfea156b8a5e7bfa4) Thanks [@hayatosc](https://github.com/hayatosc)! - The Deno SMTP connector's `close()` no longer throws `BadResource` for a connection the server has already closed.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`e44826e`](https://github.com/hayatosc/hono-email/commit/e44826e17d64b55d43a1fe69de58a1c83a1f27f1) Thanks [@hayatosc](https://github.com/hayatosc)! - DKIM signatures are folded so the `DKIM-Signature` header stays under the 998-octet line limit with large keys, and oversigning (listing a header such as `From` twice in `headerFieldNames`) now keeps the extra entry in `h=`, as RFC 6376 intends.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`b8db3b2`](https://github.com/hayatosc/hono-email/commit/b8db3b27921d2e6cabc7839368b60a0a1c5de35a) Thanks [@hayatosc](https://github.com/hayatosc)! - `Font` with a `webFont` whose `fontFamily` matches a generic family name (such as `system-ui`) now emits a valid `@font-face` that the font-family list refers to.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`39e532e`](https://github.com/hayatosc/hono-email/commit/39e532ef3979cee34c8763fb81b9df3952afd352) Thanks [@hayatosc](https://github.com/hayatosc)! - `Font` rejects a numeric `fontWeight` outside 1–1000 instead of emitting a declaration CSS drops.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`8a6e372`](https://github.com/hayatosc/hono-email/commit/8a6e3721305bccd9111eb7e69e92d9d0d3222934) Thanks [@hayatosc](https://github.com/hayatosc)! - `Heading` without margins or styles no longer writes an empty `style=""` attribute.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`84bbc72`](https://github.com/hayatosc/hono-email/commit/84bbc72b4452090de572fa06912d45fc06c18fed) Thanks [@hayatosc](https://github.com/hayatosc)! - hono/css styles injected at runtime (for example from async components inside `<Tailwind>`) keep every declaration when the CSS contains quotes, such as `font-family: "Helvetica Neue"`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`459c950`](https://github.com/hayatosc/hono-email/commit/459c9509a1d85badf11f80fd07bcf368907054bb) Thanks [@hayatosc](https://github.com/hayatosc)! - `<Html>` without a `lang` prop now uses the render locale (`render(..., { locale })` or `LocaleProvider`) instead of always writing `lang="en"`. An explicit `lang` still wins, and the default stays `en` when no locale is set.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`f5f5a2a`](https://github.com/hayatosc/hono-email/commit/f5f5a2a501658d32229fb72ec8ae60de244afe8e) Thanks [@hayatosc](https://github.com/hayatosc)! - When the per-send `signal` aborts an HTTP or SES request that is already in flight, the receipt is now `permanent: true`, like a timeout, because the provider may already have received it. An abort before the request starts, or during a retry backoff, stays `permanent: false`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`eecef63`](https://github.com/hayatosc/hono-email/commit/eecef63ea6af25ba492afc10033ac836711ba2c0) Thanks [@hayatosc](https://github.com/hayatosc)! - The HTTP adapters' `timeout` now also covers reading the response body, so a provider that sends headers and then stalls no longer hangs the send. Such a timeout after a 2xx is reported as `category: 'timeout'`, `permanent: true`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`a993ae6`](https://github.com/hayatosc/hono-email/commit/a993ae63424d36538627a264ff6ff6c9dd6ada51) Thanks [@hayatosc](https://github.com/hayatosc)! - Stop retrying HTTP requests when the server's `Retry-After` is longer than `retry.maxInterval`; the response is returned instead of blocking `send()` for the full delay.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`45913ff`](https://github.com/hayatosc/hono-email/commit/45913ff9bcf47d5e3576204803b53f9a2b6cab82) Thanks [@hayatosc](https://github.com/hayatosc)! - `createTranslator` no longer returns `Object.prototype` members for locales such as `constructor`; it falls back to the default locale.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`9a2c427`](https://github.com/hayatosc/hono-email/commit/9a2c427d66a8990754b4aa3c097c9fb55ea29e5f) Thanks [@hayatosc](https://github.com/hayatosc)! - Inlined `!important` class declarations, such as Tailwind's `!` utilities, keep the flag and win over the element's own style and later classes, as they do in a browser.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`8ed003f`](https://github.com/hayatosc/hono-email/commit/8ed003f404efd9f09a50d1809a226b16e22fff52) Thanks [@hayatosc](https://github.com/hayatosc)! - `Grid` and `Flex` now give each item of a `.map()` result its own cell and skip `false`, `null` and `undefined` children instead of rendering empty cells.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`b8314ec`](https://github.com/hayatosc/hono-email/commit/b8314ec7433a4a105985d95b8e6553289684600d) Thanks [@hayatosc](https://github.com/hayatosc)! - `Flex` and `Grid` gap cells are sized in CSS as well. They only had an HTML `width`/`height` attribute, which reads a leading number, so `gap="1.5rem"` produced a 1px gap. The attribute is now a plain number for px values (`width="12"`), kept for percentages, and omitted for other units.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`4eb331b`](https://github.com/hayatosc/hono-email/commit/4eb331b6eaf9dcfbfd5351be71d6ffbb4c57a7b2) Thanks [@hayatosc](https://github.com/hayatosc)! - Drop the `hidden` attribute from `LinkButton`'s Outlook spacer elements. Only Outlook desktop reads that markup, and it ignores `hidden`, so the output in every client is unchanged and the strict-mode warning is gone.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`2be5cb2`](https://github.com/hayatosc/hono-email/commit/2be5cb2fbd4877017211f598d1dd45c990552b04) Thanks [@hayatosc](https://github.com/hayatosc)! - A per-send `unsubscribe` on a Mailer now replaces default `List-Unsubscribe` headers instead of being overridden by them, so the generated One-Click `List-Unsubscribe-Post` header is never paired with a mailto-only `List-Unsubscribe`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`87240ef`](https://github.com/hayatosc/hono-email/commit/87240ef05984cd97fd166660232b4917b3c15e98) Thanks [@hayatosc](https://github.com/hayatosc)! - Sanitized Markdown keeps `cid:` images (inline attachments), and a link whose `href` is only whitespace is unwrapped instead of making strict `render()` throw.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`c78a603`](https://github.com/hayatosc/hono-email/commit/c78a603a2293f4d6e13e7ea540b93bc7d005f022) Thanks [@hayatosc](https://github.com/hayatosc)! - `<Markdown>` tables keep GFM column alignment (`:-:`, `--:`). The alignment is now written as `text-align`, so the default left alignment of header cells no longer overrides it.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`67ba82a`](https://github.com/hayatosc/hono-email/commit/67ba82a5e1287a25aa6bd08c4ac9eae391967dca) Thanks [@hayatosc](https://github.com/hayatosc)! - Fix sanitized Markdown footnote links: ids were prefixed twice while links pointed at a single prefix. In-document `#fragment` links now follow the sanitizer's `user-content-` prefix.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`67ba76b`](https://github.com/hayatosc/hono-email/commit/67ba76bf0876eb7e33c61f42eeb5dd5219544c4d) Thanks [@hayatosc](https://github.com/hayatosc)! - Sanitized Markdown keeps `href="#"` as is, and links to anchors whose id already starts with `user-content-` now reach the sanitized id.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`7091761`](https://github.com/hayatosc/hono-email/commit/7091761bb501759f411fd60c5f7f6af975d4727b) Thanks [@hayatosc](https://github.com/hayatosc)! - `<Markdown>` inside `<Tailwind>` no longer fails on fenced code with a language, footnotes, or task lists. The marker classes remark adds to those elements (`language-*`, `footnotes`, `sr-only`, `contains-task-list`, `task-list-item`, `data-footnote-backref`) have no CSS in email and are now removed from the output.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`2f3baa5`](https://github.com/hayatosc/hono-email/commit/2f3baa5e1b13830cf6c2e1e88a8d4623e9b9d233) Thanks [@hayatosc](https://github.com/hayatosc)! - Numbers in `markdownCustomStyles` and `markdownContainerStyles` now get `px` the way element `style` props do (`padding: 8` becomes `8px`; `lineHeight`, `fontWeight` and other unitless properties stay bare). Before, they were written without a unit, which email clients ignore.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`30131fb`](https://github.com/hayatosc/hono-email/commit/30131fb3c935acc4cb708661c23652d539871d46) Thanks [@hayatosc](https://github.com/hayatosc)! - Only treat the Markdown Tailwind-parent marker as a tag attribute, so the same text in content no longer makes `render()` throw.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`d441873`](https://github.com/hayatosc/hono-email/commit/d4418739430e751c2b7c71952414f230cbee723b) Thanks [@hayatosc](https://github.com/hayatosc)! - Render sanitized Markdown with GFM task lists or raw `<picture>` HTML in strict mode. Task-list checkboxes become `☐` / `☑` text markers, and `<picture>` is unwrapped to its fallback `<img>`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`3ce3168`](https://github.com/hayatosc/hono-email/commit/3ce3168a8d75ea5d166c018cd4ffe03a7f954923) Thanks [@hayatosc](https://github.com/hayatosc)! - Building a MIME message now rejects an invalid `date` instead of writing `Date: Invalid Date`, and rejects a custom `Content-Transfer-Encoding` header, which would otherwise apply to the multipart root (RFC 2045 §6.4).
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`34de771`](https://github.com/hayatosc/hono-email/commit/34de7715d99e100bce6617dad6391de7f8a0233a) Thanks [@hayatosc](https://github.com/hayatosc)! - An ASCII header value that contains an RFC 2047 encoded-word, such as a subject with a literal `=?UTF-8?B?...?=`, is now encoded so the recipient sees it unchanged instead of the decoded text.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`5b1f6b3`](https://github.com/hayatosc/hono-email/commit/5b1f6b3f150949c1348fb6cbd2ca08f252a4ba8c) Thanks [@hayatosc](https://github.com/hayatosc)! - An explicit `messageId` is now checked when a raw MIME message is built. A bare `id@domain` gets its angle brackets added; any other value that is not an RFC 5322 msg-id throws `EmailValidationError` instead of producing a `Message-ID` header that receiving servers may reject.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`7645376`](https://github.com/hayatosc/hono-email/commit/764537692a228ff80c089bb9ea0fb2f88f798eef) Thanks [@hayatosc](https://github.com/hayatosc)! - Raw MIME messages with inline images now declare `type="multipart/alternative"` on their `multipart/related` part, as RFC 2387 requires.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`bd81c1e`](https://github.com/hayatosc/hono-email/commit/bd81c1e7cf39388eaf8de9576825aab8841b5ae2) Thanks [@hayatosc](https://github.com/hayatosc)! - Minification collapses only ASCII whitespace, as HTML does. No-break spaces (U+00A0) and ideographic spaces (U+3000) in text were turned into ordinary spaces.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`13b62a2`](https://github.com/hayatosc/hono-email/commit/13b62a2d0c597dacdfc6bbb87471b9712775fcbd) Thanks [@hayatosc](https://github.com/hayatosc)! - Node SMTP connector: settle each write through the socket write callback, so writing to a pooled connection the server already closed rejects instead of hanging `send()` and `close()`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`0468a3d`](https://github.com/hayatosc/hono-email/commit/0468a3d54aafa3344b844f17ca88496286c0ebf1) Thanks [@hayatosc](https://github.com/hayatosc)! - The Node SMTP connector no longer crashes the process with an uncaught EPIPE when it writes after the server half-closes the connection; the write rejects instead.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`ddb9c39`](https://github.com/hayatosc/hono-email/commit/ddb9c39ba49e60013255e118bdde69f4f8a389e7) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain text honors `<li value>` in ordered lists: the item takes that number and later items count on from it, as in HTML.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`53dcbce`](https://github.com/hayatosc/hono-email/commit/53dcbce6a3b6dc0d0869a1de335dcdb249204917) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain-text links trim whitespace around `href`, and a link with an empty `href` is written as its label only instead of `Home ()`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`c279201`](https://github.com/hayatosc/hono-email/commit/c2792019151dfca6b92e8ef96e2dae8185394486) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain text now numbers the items of an ordered list (`1.`, `2.`, starting from the list's `start` attribute) instead of writing `text.listBullet` before them, so numbered steps keep their numbers. Unordered lists and `<ol reversed>` still use the bullet.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`e9a0415`](https://github.com/hayatosc/hono-email/commit/e9a0415cb4ca478507eb7d7f6610c7f2bb2b0f76) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain text output now separates table cells with a space and rows with a line break, and starts a `<div>` that follows inline text or a list on a new line. Previously `Name`/`Value` cells became `NameValue`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`b21bee3`](https://github.com/hayatosc/hono-email/commit/b21bee303360cb2c52f19981d7b71ef508560a04) Thanks [@hayatosc](https://github.com/hayatosc)! - `pretty: true` no longer inserts line breaks between adjacent inline elements (such as `</strong><span>`), which rendered as extra spaces in the email.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`35523fd`](https://github.com/hayatosc/hono-email/commit/35523fdb89f00018a6508525ab6f3e9e6af5069a) Thanks [@hayatosc](https://github.com/hayatosc)! - `pretty` output keeps no-break and other non-ASCII spaces at the start or end of a line.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`3ee83bc`](https://github.com/hayatosc/hono-email/commit/3ee83bcd76e0b442f705cd396f31d13ce5dc7c10) Thanks [@hayatosc](https://github.com/hayatosc)! - `withDeliveryRules` now matches suppression entries and `allowList` rules written with a Unicode domain or as `Name <address>`, so opted-out recipients are no longer sent mail.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`78f49d8`](https://github.com/hayatosc/hono-email/commit/78f49d8f2bc31582e5ef6e208886d151402185ba) Thanks [@hayatosc](https://github.com/hayatosc)! - `sendEmail` now rejects an invalid recipient address before calling the adapter, instead of throwing after the message may already have been delivered. `extractMessageRecipients` keeps an unparseable address as written instead of throwing.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`a78f81e`](https://github.com/hayatosc/hono-email/commit/a78f81e2158e71b4735c1f20f60bf64416bf70a3) Thanks [@hayatosc](https://github.com/hayatosc)! - The SendGrid adapter drops repeated recipients across `to`, `cc` and `bcc` (compared case-insensitively) and leaves out an empty `text/plain` part. SendGrid rejects both with a 400.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`0a51221`](https://github.com/hayatosc/hono-email/commit/0a51221ab66feedea075625ad91a0eebe1cb35a5) Thanks [@hayatosc](https://github.com/hayatosc)! - A SES response without a `MessageId` is now a permanent failure, like an unconfirmed 2xx from the HTTP adapters, so `FallbackAdapter` does not send a message SES may already have accepted.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`396e352`](https://github.com/hayatosc/hono-email/commit/396e35232fd0de21b45ebc248e61270cd259a550) Thanks [@hayatosc](https://github.com/hayatosc)! - Short hex color expansion no longer rewrites numeric character references in style attributes (`&[#160](https://github.com/hayatosc/hono-email/issues/160);` was turned into `&[#116600](https://github.com/hayatosc/hono-email/issues/116600);`).
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`0f16b79`](https://github.com/hayatosc/hono-email/commit/0f16b79b7d8b05e272612606f8fc1f7935fd1957) Thanks [@hayatosc](https://github.com/hayatosc)! - Short hex color expansion skips CSS string literals, so text such as `content: "Order [#123](https://github.com/hayatosc/hono-email/issues/123)"` is no longer rewritten to `"Order [#112233](https://github.com/hayatosc/hono-email/issues/112233)"`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`a1b010f`](https://github.com/hayatosc/hono-email/commit/a1b010f501172c7ea4d670a039c7ef8df1a10f88) Thanks [@hayatosc](https://github.com/hayatosc)! - Expand three-digit hex colors only inside attributes named `style`. Text such as `style='color:#abc'` inside `alt`, or a `data-style` attribute, is no longer rewritten.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`84b186d`](https://github.com/hayatosc/hono-email/commit/84b186d2411adf959722946a63372fea30005dc4) Thanks [@hayatosc](https://github.com/hayatosc)! - An SMTP send aborted after the message body was written now returns `permanent: true`, since the server may already have accepted the message.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`27f31ae`](https://github.com/hayatosc/hono-email/commit/27f31aee9f86f321fff604f9518b54f628e509a0) Thanks [@hayatosc](https://github.com/hayatosc)! - When SMTP `auth` has no `type`, hono-email now uses AUTH LOGIN if the server offers LOGIN but not PLAIN (for example Microsoft 365). `parseSmtpUrl` no longer sets `type: 'plain'`, so URL credentials get the same choice.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`0f2fce4`](https://github.com/hayatosc/hono-email/commit/0f2fce45a6f25f295c9dada739502651eb8c7f78) Thanks [@hayatosc](https://github.com/hayatosc)! - Accept SMTP reply lines that carry only a reply code (for example `250`), as RFC 5321 allows, instead of reporting a delivered message as an uncertain failure.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`893d2b4`](https://github.com/hayatosc/hono-email/commit/893d2b46e0b49fe50e961fd6f614d381886322e1) Thanks [@hayatosc](https://github.com/hayatosc)! - The SMTP client's 4096-octet response buffer limit now holds after the server sends invalid UTF-8.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`d608f4d`](https://github.com/hayatosc/hono-email/commit/d608f4d92370315f0732b72f92121eb9b7ed7615) Thanks [@hayatosc](https://github.com/hayatosc)! - The SMTP pool no longer reuses a connection the server has closed (for example after an idle timeout); the next send opens a new connection instead of failing.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`60c8b61`](https://github.com/hayatosc/hono-email/commit/60c8b61b3dbdd66e2467a981fd4abf5cc2de6ae7) Thanks [@hayatosc](https://github.com/hayatosc)! - The SMTP pool now notices a server-closed idle connection on every connector, including Deno's, whose sockets have no `closed` promise. A pooled session keeps one read pending between messages, and any unprompted input (421, then EOF) retires the connection before the next send.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`2015ef0`](https://github.com/hayatosc/hono-email/commit/2015ef0243616da94ea9561eadf6949a58bea2bb) Thanks [@hayatosc](https://github.com/hayatosc)! - Redact AUTH credentials from `SmtpCommandError.command`, so failed receipts no longer carry the base64 AUTH PLAIN/LOGIN payload.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`3566a7c`](https://github.com/hayatosc/hono-email/commit/3566a7c4c7f85fc280d269c100a343ed29d0235b) Thanks [@hayatosc](https://github.com/hayatosc)! - An SMTP send that the server accepted is no longer reported as failed when closing a retired pool connection (`pool.maxMessages`) fails afterwards, so FallbackAdapter does not resend it.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`bd4d19c`](https://github.com/hayatosc/hono-email/commit/bd4d19cf180e3018fcce2cf118dd93431946f305) Thanks [@hayatosc](https://github.com/hayatosc)! - An invalid SMTP connection URL now throws an `EmailValidationError` that does not contain the URL, so the password no longer appears in logged errors.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`58a080a`](https://github.com/hayatosc/hono-email/commit/58a080a37f7525da62f2bc853b67d26950ef594a) Thanks [@hayatosc](https://github.com/hayatosc)! - The SMTP client now sends `MAIL FROM` with `SMTPUTF8` when a header address (for example an internationalized `To`) needs it and the server offers the extension, not only when the envelope does.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`0423ada`](https://github.com/hayatosc/hono-email/commit/0423ada46038aa5dcab9c77b6f13de76390d7a63) Thanks [@hayatosc](https://github.com/hayatosc)! - When a STARTTLS handshake times out but finishes later, the upgraded TLS socket is now closed instead of left open.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`82a715a`](https://github.com/hayatosc/hono-email/commit/82a715afbe5ebe2df68b21ca51d60344d862f833) Thanks [@hayatosc](https://github.com/hayatosc)! - Keep strict-mode errors (such as unsafe `url()` schemes) active on the `<Preview>` container. Only its client-support warnings are suppressed.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`f9dd221`](https://github.com/hayatosc/hono-email/commit/f9dd22149a685f0a9b56271cb80ea9907d15b2a5) Thanks [@hayatosc](https://github.com/hayatosc)! - Strict mode no longer validates CSS on the hidden `<Preview>` container. It is never displayed, so its hiding styles (such as `opacity: 0`) no longer produce warnings.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`f7ff220`](https://github.com/hayatosc/hono-email/commit/f7ff22018d2c72fb86cbc678c5ebaf4706508f3b) Thanks [@hayatosc](https://github.com/hayatosc)! - Merging class styles into an existing `style` attribute no longer breaks values that contain semicolons, such as `url('data:image/png;base64,…')` or quoted strings.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`e44d895`](https://github.com/hayatosc/hono-email/commit/e44d8953c5d282faf339ce5dc72ce3b774f05e85) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain text generation stays linear and keeps private-use characters (U+E000/U+E001) when they appear in the email content; previously they could make it quadratic and uppercase non-heading text.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`c6dbbeb`](https://github.com/hayatosc/hono-email/commit/c6dbbebc6a665349de3fcc2a97e3dfeff0024fd3) Thanks [@hayatosc](https://github.com/hayatosc)! - Make plain-text whitespace cleanup linear, so a long whitespace run (for example in an untrusted Markdown code block) no longer makes `render()` take seconds.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`89f41b1`](https://github.com/hayatosc/hono-email/commit/89f41b1d4c426467662c291d1c0310482080411a) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain text no longer comes out empty when an HTML document leaves out the optional `</head>` tag.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`a7f00ac`](https://github.com/hayatosc/hono-email/commit/a7f00ac215f7c0a622549008ba13644f17a941bf) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain text output keeps the whitespace and line breaks inside `<pre>`, ends the block after `</pre>`, and no longer starts lines with spaces taken from source indentation (for example with `pretty: true`).
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`3c95b23`](https://github.com/hayatosc/hono-email/commit/3c95b23f07e561721bb5d2c35bae404802dc2d5a) Thanks [@hayatosc](https://github.com/hayatosc)! - Plain text no longer starts with the document `<title>`; the `<head>` is left out entirely.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`41f195f`](https://github.com/hayatosc/hono-email/commit/41f195f755ec8eef0e009f4daa7597e1da910519) Thanks [@hayatosc](https://github.com/hayatosc)! - `createTranslator` matches locales case-insensitively, so `pt-br` or `PT-BR` finds a `pt-BR` catalog instead of falling back to the default locale. An exact key still wins.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`4458716`](https://github.com/hayatosc/hono-email/commit/44587168ad0da21f87c4203d0961960c1932ad65) Thanks [@hayatosc](https://github.com/hayatosc)! - `createTranslator` falls back one subtag at a time (`zh-Hant-TW` → `zh-Hant` → `zh`) and accepts `_` separators such as `pt_BR`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`066257a`](https://github.com/hayatosc/hono-email/commit/066257ac82d62fc9d5cae2a47833a29560d658e7) Thanks [@hayatosc](https://github.com/hayatosc)! - `unsubscribe.url` and `unsubscribe.email` with non-ASCII characters are written to `List-Unsubscribe` in their ASCII URL form (punycode host, percent-encoded path and query) instead of making the whole header an RFC 2047 encoded-word, which mail clients cannot read as a URL. ASCII values are unchanged.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`d11ffaa`](https://github.com/hayatosc/hono-email/commit/d11ffaa4282878c8e049992d20288684b9c9d4b0) Thanks [@hayatosc](https://github.com/hayatosc)! - Compatibility validation of inline `style` attributes no longer takes quadratic time on long values without a colon.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`0f23cdc`](https://github.com/hayatosc/hono-email/commit/0f23cdc7c4aa6d441c18d9b299270eb44f60616a) Thanks [@hayatosc](https://github.com/hayatosc)! - Strict validation reads the first of repeated attributes, as browsers do. `<a href="javascript:…" href="https://…">` passed the unsafe URL check because the last value was checked.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`fd3dddb`](https://github.com/hayatosc/hono-email/commit/fd3dddb20230b36ae0b499cd046cf200172bf1fa) Thanks [@hayatosc](https://github.com/hayatosc)! - Strict mode now checks URL schemes in `srcset` candidates and `background` attributes, as it already did for `src`.
+
+- [#220](https://github.com/hayatosc/hono-email/pull/220) [`d75d863`](https://github.com/hayatosc/hono-email/commit/d75d863cdb4bb1b82ca2e9f641c4fe3ba47615f5) Thanks [@hayatosc](https://github.com/hayatosc)! - `widows` leaves a text block alone when its last two words are already joined by a non-breaking space (`&nbsp;`, `&[#160](https://github.com/hayatosc/hono-email/issues/160);` or U+00A0), instead of joining a third word as well.
+
 ## 0.11.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@hono-email/cli",
-  "version": "0.11.0",
+  "version": "1.0.0",
   "description": "CLI for hono-email: live preview server with real-time props editing, template checks, and static HTML/text export.",
   "keywords": [
     "cli",
@@ -58,8 +58,8 @@
     "tailwindcss": "^4.3.5"
   },
   "peerDependencies": {
-    "@hono-email/tailwind-plugin": ">=0.9.0 <1.0.0",
-    "hono-email": ">=0.4.0 <1.0.0",
+    "@hono-email/tailwind-plugin": ">=1.0.0 <2.0.0",
+    "hono-email": ">=1.0.0 <2.0.0",
     "tailwindcss": "^4.0.0"
   },
   "peerDependenciesMeta": {
