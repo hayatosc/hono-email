@@ -275,7 +275,6 @@ export async function startPreviewServer(options: PreviewServerOptions): Promise
     throw new Error('Vite SSR environment is not runnable')
   }
   const honoApp = createApiRoutes((url) => ssrEnv.runner.import(url), templateDir)
-  // The adapter's replacement Response can lock streams used by htmlrewriter.
   const honoHandler = getRequestListener(honoApp.fetch.bind(honoApp), {
     overrideGlobalObjects: false,
   })
