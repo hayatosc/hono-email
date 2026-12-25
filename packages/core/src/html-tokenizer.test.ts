@@ -104,6 +104,12 @@ describe('tokenizeHtml', () => {
     ])
   })
 
+  test('does not treat a slash in an unquoted attribute value as self-closing', () => {
+    const tokens = [...tokenizeHtml('<img src=x/><p data-x="y"/>')]
+    expect(tokens[0]).toMatchObject({ name: 'img', selfClosing: false })
+    expect(tokens[1]).toMatchObject({ name: 'p', selfClosing: true })
+  })
+
   test('reports syntactic self-closing tags and keeps adjacent boundaries separate', () => {
     const tokens = [...tokenizeHtml('<BR/><img src="x"><email:part></email:part>')]
     expect(tokens.map((token) => token.raw)).toEqual([

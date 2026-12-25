@@ -18,13 +18,7 @@ void test('SDK-independent consumers can import and typecheck the built package 
     await mkdir(core, { recursive: true })
     await cp(join(root, 'packages/core/dist'), join(core, 'dist'), { recursive: true })
     await cp(join(root, 'packages/core/package.json'), join(core, 'package.json'))
-    for (const dependency of ['hono', 'htmlrewriter']) {
-      await symlink(
-        join(root, 'packages/core/node_modules', dependency),
-        join(modules, dependency),
-        'dir',
-      )
-    }
+    await symlink(join(root, 'packages/core/node_modules/hono'), join(modules, 'hono'), 'dir')
     await writeFile(join(directory, 'package.json'), JSON.stringify({ type: 'module' }))
     const consumerRequire = createRequire(join(directory, 'package.json'))
     for (const sdk of ['@aws-sdk/client-sesv2', 'void/email']) {
@@ -32,7 +26,7 @@ void test('SDK-independent consumers can import and typecheck the built package 
     }
 
     const source = `
-      import { render } from 'hono-email'
+      import { Markdown, render } from 'hono-email'
       import { sendEmail } from 'hono-email/adapter'
       import { ResendAdapter } from 'hono-email/resend'
       import { SmtpTransport } from 'hono-email/smtp'
@@ -44,7 +38,8 @@ void test('SDK-independent consumers can import and typecheck the built package 
       }) })
       const receipt = await sendEmail({ adapter, from: 'sender@example.com', to: 'recipient@example.com', subject: 'Hello', jsx: 'Hello' })
       if (!receipt.successful || receipt.messageId !== 'void-1') throw new Error('Void adapter failed')
-      await render('Hello')
+      const { html } = await render(await Markdown({ children: '**Hello**' }), { strict: false })
+      if (!html.includes('<strong>Hello</strong>')) throw new Error('Markdown rendering failed')
     `
     await writeFile(join(directory, 'consumer.ts'), source)
     await writeFile(join(directory, 'consumer.mjs'), source)

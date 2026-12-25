@@ -30,8 +30,12 @@ const sourceToken = (html: string, start: number, end: number): SourceToken => (
   end,
 })
 
-const findMarkupEnd = (html: string, start: number): number | null => {
+const findMarkupEnd = (
+  html: string,
+  start: number,
+): { end: number; selfClosing: boolean } | null => {
   let state: 'attribute' | 'beforeValue' | 'unquoted' | '"' | "'" = 'attribute'
+  let selfClosing = false
 
   for (let index = start; index < html.length; index += 1) {
     const character = html.charAt(index)
@@ -39,15 +43,23 @@ const findMarkupEnd = (html: string, start: number): number | null => {
       if (character === state) state = 'attribute'
       continue
     }
-    if (character === '>') return index + 1
+    if (character === '>') return { end: index + 1, selfClosing }
 
     if (state === 'beforeValue') {
       if (WHITESPACE_PATTERN.test(character)) continue
+      selfClosing = false
       state = character === '"' || character === "'" ? character : 'unquoted'
     } else if (state === 'unquoted') {
       if (WHITESPACE_PATTERN.test(character)) state = 'attribute'
     } else if (character === '=') {
+      selfClosing = false
       state = 'beforeValue'
+    } else if (character === '/') {
+      selfClosing = true
+    } else if (WHITESPACE_PATTERN.test(character)) {
+      selfClosing = false
+    } else {
+      selfClosing = false
     }
   }
 
@@ -64,16 +76,16 @@ const readTag = (html: string, start: number): HtmlTagToken | null => {
     nameEnd += 1
   }
 
-  const end = findMarkupEnd(html, nameEnd)
-  if (end === null) return null
+  const markup = findMarkupEnd(html, nameEnd)
+  if (markup === null) return null
 
   return {
-    ...sourceToken(html, start, end),
+    ...sourceToken(html, start, markup.end),
     type: 'tag',
     name: html.slice(nameStart, nameEnd).toLowerCase(),
     nameEnd,
     closing,
-    selfClosing: !closing && html[end - 2] === '/',
+    selfClosing: !closing && markup.selfClosing,
   }
 }
 

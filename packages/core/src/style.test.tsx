@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { render } from './index'
+import { Box, render } from './index'
 import {
   mergeStyleAttributes,
   normalizeStyleObject,
@@ -15,6 +15,25 @@ describe('mergeStyleAttributes', () => {
     )
   })
 
+  test('does not join identifiers across comments or lose inline priority', () => {
+    expect(mergeStyleAttributes('color:blue;co/**/lor:red', { margin: '0' })).toBe(
+      'margin:0;color:blue',
+    )
+    const style = 'color:blue!important/**/'
+    expect(mergeStyleAttributes(style, { color: 'red!important' })).toBe(style)
+  })
+
+  test('keeps declarations inside comments inactive', () => {
+    const style = 'color:blue/*;color:red;*/;padding:1px'
+    expect(mergeStyleAttributes(style, { margin: '0' })).toBe(`margin:0;${style}`)
+  })
+
+  test('orders duplicate declarations by their winning position', () => {
+    const style = 'margin:1px;margin-left:2px;margin:3px'
+    expect(mergeStyleAttributes(style, {})).toBe('margin-left:2px;margin:3px')
+    expect(serializeStyleAttribute(parseStyleAttribute(style))).toBe('margin-left:2px;margin:3px')
+  })
+
   test('preserves shorthand and longhand precedence', () => {
     expect(mergeStyleAttributes('padding:8px', { 'padding-top': '32px' })).toBe(
       'padding-top:32px;padding:8px',
@@ -26,6 +45,21 @@ describe('mergeStyleAttributes', () => {
 })
 
 describe('parseStyleAttribute', () => {
+  test('Box respects winning positions and CSS whitespace', async () => {
+    const { html } = await render(
+      <Box style={'margin:1px;margin-left:2px;MARGIN:3px;color:red;\u00a0color:blue'}>ok</Box>,
+      { onWarning: 'silent' },
+    )
+    expect(html).toContain('<div style="margin-left:2px;margin:3px;color:red">ok</div>')
+  })
+
+  test('Box preserves important declarations across ASCII case variants', async () => {
+    const { html } = await render(<Box style="color:red!important;COLOR:blue">ok</Box>, {
+      onWarning: 'silent',
+    })
+    expect(html).toContain('<div style="color:red!important">ok</div>')
+  })
+
   test('keeps semicolons inside url(), quotes and escapes', () => {
     expect(
       parseStyleAttribute(

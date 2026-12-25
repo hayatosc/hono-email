@@ -44,6 +44,11 @@ describe('normalizeCssValue', () => {
 })
 
 describe('resolveCssVariables', () => {
+  test('keeps literals intact in nested fallbacks', () => {
+    const css = 'var(--missing, var(--other, "A ) var(--label)  B"))'
+    expect(resolveCssVariables(css, { '--label': 'red' })).toBe('"A ) var(--label)  B"')
+  })
+
   test('resolves simple variable', () => {
     expect(resolveCssVariables('var(--color)', { '--color': 'red' })).toBe('red')
   })
@@ -58,6 +63,11 @@ describe('resolveCssVariables', () => {
 
   test('leaves unknown variable as-is when no fallback', () => {
     expect(resolveCssVariables('var(--unknown)', {})).toBe('var(--unknown)')
+  })
+
+  test('leaves the original reference intact when acyclic expansion exceeds its budget', () => {
+    const vars = { '--a': 'var(--b) '.repeat(256), '--b': 'x'.repeat(256) }
+    expect(resolveCssVariables('var(--a)', vars)).toBe('var(--a)')
   })
 
   test('stops at maximum depth (8 levels)', () => {

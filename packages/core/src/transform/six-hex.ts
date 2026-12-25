@@ -1,13 +1,22 @@
-import { collectCssDeclarations } from '../css/csstree'
+import { DecodingMode, HtmlEntityDecoder } from 'entities'
+
+import { collectCssDeclarations, shortColorOffsets } from '../css/parser'
+import { parseAttributePairs } from '../html-attribute'
 import { rawTextElement, tokenizeHtml, type HtmlTagToken } from '../html-tokenizer'
 
-// String literals (`content: "Order #123"`) and character references (`&#160;` in a style
-// attribute) are matched first so the text and digits inside them are not read as colors.
-const SHORT_HEX_OR_URL_PATTERN =
-  /url\([^)]*\)|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'|&#x?[0-9a-f]+;?|#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])(?![0-9a-fA-F])/gi
-// Matches one attribute at a time so quoted values are consumed whole and a
-// `style=` inside another attribute's value (or `data-style=`) is never treated as style.
-const ATTRIBUTE_PATTERN = /([^\s"'=<>/]+)(\s*=\s*)?("[^"]*"|'[^']*'|[^\s"'=<>`]+)?/g
+const expandColors = (css: string, source: string, offsets?: number[]): string => {
+  let result = ''
+  let cursor = 0
+  for (const index of shortColorOffsets(css)) {
+    const start = offsets ? offsets[index] : index
+    const end = offsets ? offsets[index + 4] : index + 4
+    if (start === undefined || end === undefined) continue
+    const digits = css.slice(index + 1, index + 4)
+    result += source.slice(cursor, start) + '#' + digits.replace(/./g, '$&$&')
+    cursor = end
+  }
+  return result + source.slice(cursor)
+}
 
 /**
  * Expands three-digit hex colors to six digits within a CSS string.
@@ -18,42 +27,45 @@ const ATTRIBUTE_PATTERN = /([^\s"'=<>/]+)(\s*=\s*)?("[^"]*"|'[^']*'|[^\s"'=<>`]+
  * @param css - CSS text to process.
  * @returns CSS with `#abc` rewritten to `#aabbcc`.
  */
-export const expandShortHex = (css: string): string =>
-  css.replace(SHORT_HEX_OR_URL_PATTERN, (match, red, green, blue) =>
-    red ? `#${red}${red}${green}${green}${blue}${blue}` : match,
-  )
+export const expandShortHex = (css: string): string => expandColors(css, css)
 
 const expandShortHexInDeclarations = (css: string): string => {
-  let declarations
-  try {
-    declarations = collectCssDeclarations(css)
-  } catch {
-    // css-tree is tolerant but can still throw on malformed CSS; fall back to
-    // the whole-text expansion rather than silently skipping hex colors.
-    return expandShortHex(css)
+  let result = ''
+  let start = 0
+  for (const { value, valueStart, valueEnd } of collectCssDeclarations(css)) {
+    const expanded = expandShortHex(value)
+    if (expanded === value) continue
+    result += css.slice(start, valueStart) + expanded
+    start = valueEnd
   }
-
-  const replacements = declarations
-    .map(({ value, valueStart, valueEnd }) => ({
-      value,
-      valueStart,
-      valueEnd,
-      expanded: expandShortHex(value),
-    }))
-    .filter(({ value, expanded }) => value !== expanded)
-    .sort((left, right) => right.valueStart - left.valueStart)
-
-  let result = css
-  for (const { valueStart, valueEnd, expanded } of replacements) {
-    result = `${result.slice(0, valueStart)}${expanded}${result.slice(valueEnd)}`
-  }
-  return result
+  return result + css.slice(start)
 }
 
-const expandStyleAttribute = (value: string): string => {
-  const quote = value[0] === '"' || value[0] === "'" ? value[0] : ''
-  const css = quote === '' ? value : value.slice(1, -1)
-  return `${quote}${expandShortHex(css)}${quote}`
+const expandEncodedColors = (source: string): string => {
+  if (!source.includes('&')) return expandShortHex(source)
+
+  // CSS token boundaries use decoded characters, but unchanged references retain their source spelling.
+  const offsets: number[] = []
+  let css = ''
+  const decoder = new HtmlEntityDecoder((point) => {
+    css += String.fromCodePoint(point)
+  })
+  for (let index = 0; index < source.length;) {
+    offsets[css.length] = index
+    if (source[index] === '&') {
+      decoder.startEntity(DecodingMode.Attribute)
+      const read = decoder.write(source, index + 1)
+      const consumed = read < 0 ? decoder.end() : read
+      if (consumed > 0) {
+        index += consumed
+        continue
+      }
+    }
+    css += source.charAt(index++)
+  }
+  offsets[css.length] = source.length
+
+  return expandColors(css, source, offsets)
 }
 
 const CONDITIONAL_COMMENT_OPEN_PATTERN = /^\s*\[if\b[^\]]*\]>/i
@@ -62,15 +74,17 @@ const CONDITIONAL_COMMENT_CLOSE_PATTERN = /<!\s*\[endif\]\s*$/i
 const expandTagStyleAttributes = (html: string, token: HtmlTagToken): string => {
   const attributeEnd = token.end - (token.selfClosing ? 2 : 1)
   const attributes = html.slice(token.nameEnd, attributeEnd)
-  const expanded = attributes.replace(
-    ATTRIBUTE_PATTERN,
-    (match, name: string, equals: string | undefined, value: string | undefined) =>
-      name.toLowerCase() === 'style' && equals !== undefined && value !== undefined
-        ? `${name}${equals}${expandStyleAttribute(value)}`
-        : match,
-  )
-  if (expanded === attributes) return token.raw
-  return `${html.slice(token.start, token.nameEnd)}${expanded}${html.slice(attributeEnd, token.end)}`
+  let cursor = token.start
+  let result = ''
+  for (const { name, value, valueStart } of parseAttributePairs(attributes)) {
+    if (name !== 'style' || !value || valueStart === undefined) continue
+    const expanded = expandEncodedColors(value)
+    if (expanded === value) continue
+    const start = token.nameEnd + valueStart
+    result += html.slice(cursor, start) + expanded
+    cursor = start + value.length
+  }
+  return result + html.slice(cursor, token.end)
 }
 
 const expandConditionalPayload = (raw: string): string => {

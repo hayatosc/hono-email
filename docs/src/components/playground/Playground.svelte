@@ -11,7 +11,6 @@
   type Tab = 'preview' | 'html' | 'text' | 'warnings'
 
   const DEBOUNCE_MS = 300
-  // Generous enough for the first render, which also loads the worker and its WASM.
   const RENDER_TIMEOUT_MS = 10_000
   // Gmail clips messages whose HTML is larger than this.
   const GMAIL_CLIP_BYTES = 102 * 1024

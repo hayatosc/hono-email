@@ -4,12 +4,11 @@ import type { HtmlEscapedString } from 'hono/utils/html'
 
 import { renderFontStyleTag, type FontProps } from '../font'
 import { tokenizeHtml } from '../html-tokenizer'
-import {
-  renderMarkdownHtml,
-  type MarkdownCustomClassNames,
-  type MarkdownCustomStyles,
-  type MarkdownRenderOptions,
-  type MarkdownStyleMode,
+import type {
+  MarkdownCustomClassNames,
+  MarkdownCustomStyles,
+  MarkdownRenderOptions,
+  MarkdownStyleMode,
 } from '../markdown'
 import { renderFragmentToHtml } from '../render/html'
 import {
@@ -133,23 +132,11 @@ export const Tailwind = async ({
  */
 export const Markdown = async ({
   children,
-  markdownContainerClassName,
-  markdownContainerStyles,
-  markdownCustomClassNames,
-  markdownCustomStyles,
-  markdownStyleMode,
-  sanitize,
-}: MarkdownProps): Promise<HtmlEscapedString> =>
-  raw(
-    await renderMarkdownHtml(children, {
-      ...(markdownContainerClassName !== undefined ? { markdownContainerClassName } : {}),
-      ...(markdownContainerStyles !== undefined ? { markdownContainerStyles } : {}),
-      ...(markdownCustomClassNames !== undefined ? { markdownCustomClassNames } : {}),
-      ...(markdownCustomStyles !== undefined ? { markdownCustomStyles } : {}),
-      ...(markdownStyleMode !== undefined ? { markdownStyleMode } : {}),
-      ...(sanitize !== undefined ? { sanitize } : {}),
-    }),
-  )
+  ...options
+}: MarkdownProps): Promise<HtmlEscapedString> => {
+  const { renderMarkdownHtml } = await import('../markdown/render')
+  return raw(renderMarkdownHtml(children, options))
+}
 
 const MSO_OPEN = '<!--[if mso]>'
 const MSO_CLOSE = '<![endif]-->'

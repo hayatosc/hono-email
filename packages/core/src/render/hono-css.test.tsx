@@ -103,6 +103,17 @@ describe('hono/css integration', () => {
     expect(html).toContain('font-family:&quot;Helvetica Neue&quot;,Arial;color:red')
   })
 
+  test('escapes a closing style tag injected through runtime hono/css', async () => {
+    const styles =
+      '@media (width>=1px){.x{content:"</style><img src=x onerror=alert(1)>";color:red}}'
+    const html = await transformHonoCssOutput(
+      `<html><head><style id="hono-css"></style></head><body><script>document.querySelector('#hono-css').textContent+=${JSON.stringify(styles)}</script><p class="x">Hi</p></body></html>`,
+    )
+
+    expect(html).toContain('<\\/style><img src=x onerror=alert(1)>')
+    expect(html.match(/<\/style/gi)).toHaveLength(1)
+  })
+
   test('throws a clear error when hono/css is used without <Head><Style /></Head>', async () => {
     expect(await throwingRejection(render(<StyledEmail includeStyle={false} />))).toThrow(
       'hono/css styles require <Head><Style /></Head> in hono-email.',
@@ -171,6 +182,36 @@ describe('hono/css integration', () => {
         ),
       ),
     ).toThrow('must be inside <Head>')
+  })
+
+  test('preserves quoted CSS and Markdown text through both inlining passes', async () => {
+    const artifact = buildTailwindArtifactFromCss({ css: '.brand{color:#abc}' })
+    const className = cx(
+      css`
+        padding: 1px;
+      `,
+      'brand',
+    )
+    const { html, text } = await render(
+      <Html>
+        <Head>
+          <Style />
+        </Head>
+        <Tailwind artifact={artifact}>
+          <Body>
+            <p className={className} style={{ fontFamily: '"A; B & C #123"' }}>
+              Hello
+            </p>
+            <Markdown>{'`<b>literal</b>`'}</Markdown>
+          </Body>
+        </Tailwind>
+      </Html>,
+    )
+    expect(html).toContain('font-family:&quot;A; B &amp; C #123&quot;')
+    expect(html).toContain('color:#aabbcc')
+    expect(html).toContain('padding:1px')
+    expect(html).not.toContain('<b>literal</b>')
+    expect(text).toContain('<b>literal</b>')
   })
 
   test('coexists with Tailwind when hono/css classes are used inside <Tailwind>', async () => {

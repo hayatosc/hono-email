@@ -1,4 +1,4 @@
-import { decodeNamedCharacterReference } from 'decode-named-character-reference'
+import { decodeHTMLStrict } from 'entities'
 
 import { hasAttribute, readAttribute } from '../html-attribute'
 import { tokenizeHtml } from '../html-tokenizer'
@@ -81,7 +81,7 @@ const decodeHtmlEntities = (text: string): string =>
       return String.fromCodePoint(codePoint)
     }
 
-    return decodeNamedCharacterReference(body) || entity
+    return decodeHTMLStrict(entity)
   })
 
 const collapseWhitespace = (text: string): string => {

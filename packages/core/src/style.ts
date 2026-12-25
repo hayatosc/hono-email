@@ -1,5 +1,7 @@
 import type { JSX } from 'hono/jsx'
 
+import { cssPropertyKey, inlineDeclarations, isImportantValue } from './css/parser'
+
 export type StyleValue = string | number
 export type StyleRecord = Record<string, StyleValue>
 
@@ -22,7 +24,7 @@ const formatStyleNumber = (property: string, value: number): string =>
 const toCamelCase = (property: string): string =>
   property.startsWith('-')
     ? property
-    : property.toLowerCase().replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase())
+    : property.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase())
 
 /**
  * Reads a JSX `style` prop as an object keyed like hono/jsx style objects.
@@ -32,11 +34,13 @@ const toCamelCase = (property: string): string =>
  */
 export const styleObjectFromUnknown = (style: unknown): StyleRecord | undefined => {
   if (typeof style === 'string') {
-    const normalized: StyleRecord = {}
-    for (const [property, value] of Object.entries(parseStyleAttribute(style))) {
-      normalized[toCamelCase(property)] = value
+    const normalized = new Map<string, string>()
+    for (const [property, value] of inlineDeclarations(style)) {
+      const key = toCamelCase(cssPropertyKey(property))
+      normalized.delete(key)
+      normalized.set(key, value)
     }
-    return normalized
+    return Object.fromEntries(normalized)
   }
 
   if (typeof style === 'object' && style !== null && !Array.isArray(style)) {
@@ -85,60 +89,17 @@ export const normalizeStyleObject = (
   return normalized
 }
 
-// Values such as url('data:image/png;base64,…') or "a;b" contain semicolons, so only a
-// semicolon outside quotes, parentheses and escapes ends a declaration.
-const splitDeclarations = (style: string): string[] => {
-  const declarations: string[] = []
-  let quote: string | undefined
-  let depth = 0
-  let start = 0
-  for (let index = 0; index < style.length; index += 1) {
-    const char = style[index]
-    if (char === '\\') {
-      index += 1
-    } else if (quote !== undefined) {
-      if (char === quote) quote = undefined
-    } else if (char === '"' || char === "'") {
-      quote = char
-    } else if (char === '(') {
-      depth += 1
-    } else if (char === ')') {
-      depth = Math.max(0, depth - 1)
-    } else if (char === ';' && depth === 0) {
-      declarations.push(style.slice(start, index))
-      start = index + 1
-    }
+export const parseStyleAttribute = (style = ''): Record<string, string> => {
+  const ordered = new Map<string, [string, string]>()
+  for (const entry of inlineDeclarations(style)) {
+    const key = cssPropertyKey(entry[0])
+    ordered.delete(key)
+    ordered.set(key, entry)
   }
-  declarations.push(style.slice(start))
-  return declarations
+  return Object.fromEntries(ordered.values())
 }
 
-export const parseStyleAttribute = (style?: string): Record<string, string> => {
-  if (!style) {
-    return {}
-  }
-
-  return splitDeclarations(style)
-    .map((declaration) => declaration.trim())
-    .filter(Boolean)
-    .reduce<Record<string, string>>((accumulator, declaration) => {
-      const separatorIndex = declaration.indexOf(':')
-      if (separatorIndex === -1) {
-        return accumulator
-      }
-
-      const property = declaration.slice(0, separatorIndex).trim()
-      const value = declaration.slice(separatorIndex + 1).trim()
-      if (property !== '' && value !== '') {
-        accumulator[property] = value
-      }
-      return accumulator
-    }, {})
-}
-
-const IMPORTANT_VALUE_PATTERN = /!\s*important\s*$/i
-
-export const isImportantValue = (value: string): boolean => IMPORTANT_VALUE_PATTERN.test(value)
+export { isImportantValue }
 
 export const serializeStyleAttribute = (style: Record<string, string>): string =>
   Object.entries(style)
@@ -161,14 +122,19 @@ export const mergeStyleAttributes = (
   highPrecedenceStyle: string | undefined,
   lowPrecedenceStyle: Record<string, string>,
 ): string => {
-  const merged = { ...lowPrecedenceStyle }
-  for (const [property, value] of Object.entries(parseStyleAttribute(highPrecedenceStyle))) {
-    // The cascade lets an important declaration win over a normal one regardless of origin.
-    const low = merged[property]
-    if (low !== undefined && isImportantValue(low) && !isImportantValue(value)) continue
-    delete merged[property]
-    merged[property] = value
+  const merged = new Map<string, [string, string]>()
+  for (const entries of [
+    Object.entries(lowPrecedenceStyle),
+    inlineDeclarations(highPrecedenceStyle ?? ''),
+  ]) {
+    for (const entry of entries) {
+      const key = cssPropertyKey(entry[0])
+      const low = merged.get(key)
+      if (low && isImportantValue(low[1]) && !isImportantValue(entry[1])) continue
+      merged.delete(key)
+      merged.set(key, entry)
+    }
   }
 
-  return serializeStyleAttribute(merged)
+  return serializeStyleAttribute(Object.fromEntries(merged.values()))
 }

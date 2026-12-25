@@ -1,6 +1,5 @@
-import { describe, expect, spyOn, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
-import * as csstree from '../css/csstree'
 import { ensureSixHex, expandShortHex } from './six-hex'
 
 describe('expandShortHex', () => {
@@ -36,6 +35,20 @@ describe('ensureSixHex', () => {
       ),
     ).toBe(
       `<style>.o::before{content:"Order #123";color:#aabbcc}.q{content:'#fff \\' #abc'}</style>`,
+    )
+  })
+
+  test('uses decoded CSS boundaries without reserializing other character references', () => {
+    const style = 'font-family:&quot;Font #123&quot;;background:url(&quot;a)#abc&quot;);/* #123 */'
+    expect(ensureSixHex(`<p style="${style}color:&#35;abc">x</p>`)).toBe(
+      `<p style="${style}color:#aabbcc">x</p>`,
+    )
+  })
+
+  test('distinguishes escaped hashes and URL tokens from short colors', () => {
+    const literals = String.raw`font-family:Font\#123;background-image:u\72l(https://example.com/icon.svg#abc)`
+    expect(ensureSixHex(`<p style="${literals};color:#abc">x</p>`)).toBe(
+      `<p style="${literals};color:#aabbcc">x</p>`,
     )
   })
 
@@ -101,19 +114,9 @@ describe('ensureSixHex', () => {
     expect(ensureSixHex(quoted)).toBe(quoted)
   })
 
-  test('expands hex across the whole style block when CSS parsing fails', () => {
-    // css-tree's stylesheet parser recovers from malformed input, so no real
-    // input makes collectCssDeclarations throw. Spy to force the fallback:
-    // hex inside declarations must still be expanded, even outside selectors.
-    const spy = spyOn(csstree, 'collectCssDeclarations').mockImplementation(() => {
-      throw new Error('synthetic parse failure')
-    })
-    try {
-      expect(ensureSixHex('<style>#abc { color: #def; }</style>')).toBe(
-        '<style>#aabbcc { color: #ddeeff; }</style>',
-      )
-    } finally {
-      spy.mockRestore()
-    }
+  test('recovers after a malformed declaration without expanding selectors', () => {
+    expect(ensureSixHex('<style>#abc { broken; color: #def; border: 1px solid #123</style>')).toBe(
+      '<style>#abc { broken; color: #ddeeff; border: 1px solid #112233</style>',
+    )
   })
 })

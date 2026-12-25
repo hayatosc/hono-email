@@ -1,16 +1,10 @@
-import { createRequire } from 'node:module'
-
 import { defineConfig } from 'tsdown'
-
-const require = createRequire(import.meta.url)
 
 const neverBundle = [
   'cloudflare:sockets',
   'cloudflare:workers',
   /^hono(\/.*)?$/,
-  'htmlrewriter',
   /^@aws-sdk\//,
-
   /^node:/,
 ]
 
@@ -40,8 +34,5 @@ export default defineConfig({
   dts: true,
   outDir: 'dist',
   clean: true,
-  alias: {
-    'css-tree': require.resolve('css-tree/dist/csstree.esm'),
-  },
-  deps: { neverBundle, alwaysBundle: ['css-tree', 'decode-named-character-reference'] },
+  deps: { neverBundle },
 })

@@ -181,6 +181,17 @@ export const Email = () => <EmailTailwind />
     expect(cssModule).toContain('wel\\"come.tsx')
   })
 
+  test('preserves __proto__ as an own class key in the generated module', async () => {
+    const code = await buildPerFileArtifactModule(
+      encodeURIComponent(path.resolve(import.meta.dir, 'index.test.ts')),
+      { css: '.__proto__ { color: red; }' },
+    )
+    const module: unknown = await import(`data:text/javascript;base64,${btoa(code)}`)
+    expect(module).toMatchObject({
+      default: { inlineStylesByClass: { ['__proto__']: { color: 'red' } } },
+    })
+  })
+
   test('serializes an artifact without CSS or runtime imports', async () => {
     const moduleCode = await buildPerFileArtifactModule(
       encodeURIComponent(path.resolve(import.meta.dir, 'index.test.ts')),
