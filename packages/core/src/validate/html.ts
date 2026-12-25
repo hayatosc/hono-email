@@ -142,7 +142,7 @@ const decodeCssEscapes = (value: string): string => {
 }
 
 const getUrlScheme = (value: string): string | undefined => {
-  const decoded = decodeHtmlAttributeValue(value).trim()
+  const decoded = value.trim()
   const compacted = Array.from(decoded)
     .filter((character) => {
       const codePoint = character.codePointAt(0) ?? 0
@@ -311,7 +311,7 @@ const validateUnsafeAttributes = (
 
     const href = tag.attributes.get('href')
     if (href !== undefined) {
-      const scheme = getUrlScheme(href)
+      const scheme = getUrlScheme(decodeHtmlAttributeValue(href))
       if (scheme !== undefined && DANGEROUS_URL_SCHEMES.has(scheme)) {
         throw new Error(
           `The ${tag.name} href uses the unsafe '${scheme}:' URL scheme. Use http, https, mailto, tel, or a relative URL instead.`,
@@ -324,7 +324,7 @@ const validateUnsafeAttributes = (
     const resourceUrls: [string, string][] = []
     for (const attributeName of RESOURCE_URL_ATTRIBUTES) {
       const value = tag.attributes.get(attributeName)
-      if (value !== undefined) resourceUrls.push([attributeName, value])
+      if (value !== undefined) resourceUrls.push([attributeName, decodeHtmlAttributeValue(value)])
     }
     if (srcset !== undefined) {
       for (const url of splitSrcset(decodeHtmlAttributeValue(srcset))) {

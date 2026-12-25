@@ -104,6 +104,15 @@ describe('CSS validation cannot be bypassed by CSS escapes, entities, or strings
     expect(validateHtml(style('data')).join(' ')).toContain('data URL')
   })
 
+  test('decodes URL references only at HTML attribute boundaries', () => {
+    expect(() =>
+      validateHtml('<p style="background:url(file&amp;colon;report.png)">x</p>'),
+    ).not.toThrow()
+    expect(() => validateHtml('<p style="background:url(file&colon;report.png)">x</p>')).toThrow(
+      /file:/,
+    )
+  })
+
   test('still allows safe CSS containing semicolons, comments, and URLs', () => {
     expect(() =>
       validateHtml(
