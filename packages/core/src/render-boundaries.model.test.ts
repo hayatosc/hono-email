@@ -568,7 +568,10 @@ describe('bounded rendering models', () => {
         const sheet = buildCssArtifact({ css: `@media print{${rules.join('')}}` })
         const { headCss } = await inlineCssArtifact(`<p class="${order}">ok</p>`, sheet)
         expect(headCss).toBe(
-          rules.map((rule) => `@media print{${rule.replace('}', ' !important}')}}`).join(''),
+          names
+            .split('')
+            .map((name, i) => `@media print{.${name}{width:${i}px !important}}`)
+            .join(''),
         )
       }
     }
