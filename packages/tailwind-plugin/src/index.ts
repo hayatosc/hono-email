@@ -282,7 +282,9 @@ const compileArtifactModule = async (
   const directories = new Set(scanner.globs.map((glob) => glob.base))
   const css = optimize(compiler.build(candidates), { minify: false }).code
   const artifact = buildCssArtifact({ css })
-  return { code: `export default ${JSON.stringify(artifact)}\n`, files, directories }
+  const json = JSON.stringify(artifact)
+  const expression = json.includes('"__proto__":') ? `JSON.parse(${JSON.stringify(json)})` : json
+  return { code: `export default ${expression}\n`, files, directories }
 }
 
 const watchArtifact = (context: UnpluginBuildContext, artifact: CompiledArtifactModule): void => {
